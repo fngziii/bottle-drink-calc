@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#1e293b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -105,9 +105,9 @@
               <div class="quick-bottle-bar">
                 <span class="quick-label">ปุ่มลัด:</span>
                 <button type="button" class="chip-btn" data-preset-200="10" data-preset-120="0">200ml × 10 (2 ลิตร)</button>
-                <button type="button" class="chip-btn" data-preset-200="15" data-preset-120="0">200ml × 15</button>
+                <button type="button" class="chip-btn" data-preset-200="15" data-preset-120="0">200ml × 15 (3 ลิตร)</button>
                 <button type="button" class="chip-btn" data-preset-200="0" data-preset-120="15">120ml × 15</button>
-                <button type="button" class="chip-btn" data-preset-200="0" data-preset-120="20">120ml × 20</button>
+                <button type="button" class="chip-btn" data-preset-200="0" data-preset-120="25">120ml × 25 (3 ลิตร)</button>
                 <button type="button" class="chip-btn danger-chip" id="btnClearBottles">ล้างเป็น 0</button>
               </div>
             </div>
@@ -122,21 +122,21 @@
               <div class="quick-bottle-bar">
                 <span class="quick-label">ขนาดยอดฮิต:</span>
                 <button type="button" class="chip-btn" data-vol="1000">1 ลิตร</button>
-                <button type="button" class="chip-btn" data-vol="2000">2 ลิตร (1 สูตร)</button>
-                <button type="button" class="chip-btn" data-vol="3000">3 ลิตร</button>
-                <button type="button" class="chip-btn" data-vol="4000">4 ลิตร</button>
-                <button type="button" class="chip-btn" data-vol="5000">5 ลิตร (หม้อใหญ่)</button>
+                <button type="button" class="chip-btn" data-vol="2000">2 ลิตร</button>
+                <button type="button" class="chip-btn" data-vol="3000">3 ลิตร (1 หม้อ)</button>
+                <button type="button" class="chip-btn" data-vol="4500">4.5 ลิตร</button>
+                <button type="button" class="chip-btn" data-vol="6000">6 ลิตร (2 หม้อ)</button>
               </div>
             </div>
 
             <div class="total-volume-banner" id="totalVolumeBanner">
               <div>
                 <span class="tv-label">ปริมาตรสุทธิที่ต้องชง</span>
-                <div class="tv-Sub" id="totalVolumeBottleHint">ขวด 200ml × 10 ใบ</div>
+                <div class="tv-Sub" id="totalVolumeBottleHint">กรุณาระบุจำนวนขวดอย่างน้อย 1 ใบ</div>
               </div>
               <div class="tv-value">
-                <span id="totalVolumeNumber">2,000</span> <small>ml</small>
-                <div class="tv-liters" id="totalVolumeLiters">(2.00 ลิตร • 1.00 เท่าของสูตรหลัก)</div>
+                <span id="totalVolumeNumber">0</span> <small>ml</small>
+                <div class="tv-liters" id="totalVolumeLiters">(0.00 ลิตร • 0.00 เท่าของสูตรหลัก)</div>
               </div>
             </div>
           </div>
@@ -166,8 +166,8 @@
               <label class="block-title">เลือกภาชนะชงหน้างาน</label>
               <div class="vessel-cards">
                 <button type="button" class="vessel-card active" data-vessel="pot">
-                  <div class="vc-title">🍲 ชงรวมใส่หม้อใหญ่</div>
-                  <div class="vc-desc">ชั่งวัตถุดิบและน้ำร้อนรวดเดียว (เช่น หม้อ 6 ลิตร) รวดเร็วที่สุด</div>
+                  <div class="vc-title">🍲 ชงใส่ถัง / หม้อ (3,000 ml)</div>
+                  <div class="vc-desc">แบ่งชงตามขนาดหม้อที่ตั้งไว้ (ค่าเริ่มต้น 3 ลิตร) ชงทีละรอบได้</div>
                 </button>
                 <button type="button" class="vessel-card" data-vessel="pitcher">
                   <div class="vc-title">🫗 แบ่งชงเหยือกตวง 2,000 ml</div>
@@ -176,48 +176,33 @@
               </div>
             </div>
 
-            <!-- Collapsible Advanced Settings (Pot Size & Loss Buffer) -->
+            <!-- Collapsible Advanced Settings (Pot Size & Split Mode) -->
             <details id="advancedSettingsDetails" class="advanced-settings-details">
               <summary class="advanced-summary">
-                <span>⚙️ ตั้งค่าหม้อ &amp; ค่าเผื่อน้ำ</span>
-                <span id="advancedSummaryText" class="advanced-summary-val">หม้อ 5,500 ml • เผื่อ 0 ml</span>
+                <span>⚙️ ตั้งค่าขนาดหม้อ &amp; วิธีแบ่งรอบ</span>
+                <span id="advancedSummaryText" class="advanced-summary-val">หม้อ 3,000 ml • หารเท่ากัน</span>
               </summary>
               <div class="advanced-body">
-                <!-- Pot Sub-options -->
                 <div id="potOptionsBar" class="sub-options-bar">
                   <div class="inline-field">
                     <label for="potMaxMl">ความจุใช้งานสูงสุดต่อหม้อ:</label>
                     <div class="mini-input-wrap">
-                      <input type="number" id="potMaxMl" value="5500" min="1000" step="500" inputmode="numeric" />
+                      <input type="number" id="potMaxMl" value="3000" min="500" step="500" inputmode="numeric" />
                       <span>ml</span>
                     </div>
                   </div>
-                  <div id="potSplitModeWrap" class="inline-field hidden">
-                    <label for="potSplitStyle">วิธีแบ่งหม้อ:</label>
+                  <div id="potSplitModeWrap" class="inline-field">
+                    <label for="potSplitStyle">วิธีแบ่งเมื่อเกินความจุหม้อ:</label>
                     <select id="potSplitStyle">
                       <option value="equal">หารเท่ากันทุกหม้อ (ชั่งเหมือนกันทุกรอบ)</option>
-                      <option value="full_remainder">หม้อเต็มก่อน + หม้อเศษ</option>
+                      <option value="full_remainder">หม้อเต็มก่อน + หม้อเศษ (ดูพร้อมกัน 2 การ์ด)</option>
                       <option value="single">ไม่แบ่ง (รวมก้อนเดียว)</option>
                     </select>
                   </div>
                 </div>
-
-                <!-- Evaporation / Pot Loss Buffer -->
-                <div class="setting-block compact-block">
-                  <div class="loss-row">
-                    <div>
-                      <label for="lossPerBatchInput" class="block-title">ค่าเผื่อน้ำระเหย/ติดหม้อ (ต่อรอบชง)</label>
-                      <p class="muted-xs">ค่าเริ่มต้น 0 ml (กดบวกเพิ่มได้ถ้าต้องการชดเชยน้ำติดหม้อ)</p>
-                    </div>
-                    <div class="loss-controls">
-                      <button type="button" class="chip-btn loss-preset active" data-loss="0">0</button>
-                      <button type="button" class="chip-btn loss-preset" data-loss="10">+10</button>
-                      <button type="button" class="chip-btn loss-preset" data-loss="15">+15</button>
-                      <input type="number" id="lossPerBatchInput" value="0" min="0" max="200" step="1" inputmode="numeric" aria-label="ค่าเผื่อระเหย ml" />
-                      <span class="muted-xs">g/ml</span>
-                    </div>
-                  </div>
-                </div>
+                <p id="pitcherModeSettingNote" class="muted-xs hidden" style="margin-top:10px;">
+                  โหมดเหยือกตวงล็อกขนาดสูงสุดที่ 2,000 ml ต่อรอบ (หากมีเศษจะแสดงแยก 2 การ์ดให้ดูพร้อมกันได้)
+                </p>
               </div>
             </details>
           </div>
@@ -267,7 +252,7 @@
         <div class="card-header">
           <div>
             <h2>📋 คิวชงน้ำ &amp; สรุปวัตถุดิบที่ต้องเตรียม</h2>
-            <p class="muted-sm">กดเพิ่มหลายเมนูจากหน้าคำนวณ เพื่อดูยอดรวมขวดเปล่าและวัตถุดิบทั้งหมดที่ต้องใช้ในรอบวันนี้</p>
+            <p class="muted-sm">กดเพิ่มหลายเมนูจากหน้าคำนวณ แตะที่คิวเพื่อเปิดชงต่อทีละรอบ และดูยอดวัตถุดิบที่ต้องเบิกใช้</p>
           </div>
           <button type="button" id="btnClearQueue" class="btn-danger-outline btn-sm">🗑️ ล้างคิวทั้งหมด</button>
         </div>
@@ -287,7 +272,13 @@
               <div id="queueOrdersList" class="queue-orders-list"></div>
             </div>
             <div>
-              <h3 class="section-subtitle">รวมวัตถุดิบที่ต้องเบิกใช้ทั้งหมด</h3>
+              <div class="totals-header-row">
+                <h3 class="section-subtitle" style="margin-bottom:0;">รวมวัตถุดิบที่ต้องเบิกใช้</h3>
+                <div class="segmented-sm" id="queueTotalsFilter">
+                  <button type="button" class="seg-btn active" data-qfilter="remaining">เฉพาะที่เหลือต้องชง</button>
+                  <button type="button" class="seg-btn" data-qfilter="all">รวมทั้งหมด</button>
+                </div>
+              </div>
               <div id="queueIngredientsTotals" class="totals-table-wrap"></div>
             </div>
           </div>
@@ -301,7 +292,7 @@
         <div class="card-header">
           <div>
             <h2>⚙️ จัดการสูตรหลัก (Master Recipes)</h2>
-            <p class="muted-sm">แก้ไขสูตรเดิม เพิ่มเมนูใหม่ หรือเปลี่ยนน้ำร้อนจากคำนวณอัตโนมัติเป็นค่าที่วัดจริงได้ตลอดเวลา</p>
+            <p class="muted-sm">แก้ไขสูตรเดิม เพิ่มเมนูใหม่ หรือปรับค่าชดเชยน้ำต่อ 3,000 ml ของแต่ละเมนูได้ตลอดเวลา</p>
           </div>
           <div class="header-btn-group">
             <button type="button" id="btnNewRecipe" class="btn-primary btn-sm">➕ เพิ่มสูตรเมนูใหม่</button>
@@ -379,8 +370,17 @@
 
         <div id="modalIngredientsList" class="modal-ing-list"></div>
 
-        <!-- Hot Water Configuration in Modal -->
+        <!-- Hot Water & Water Compensation Configuration in Modal -->
         <div class="water-config-box">
+          <div class="water-comp-row">
+            <label for="editWaterComp3000"><strong>💧 ค่าชดเชยน้ำประจำสูตร (ต่อการชง 3,000 ml):</strong></label>
+            <div class="mini-input-wrap">
+              <input type="number" id="editWaterComp3000" min="0" max="500" step="1" value="60" />
+              <span>ml</span>
+            </div>
+          </div>
+          <p class="muted-xs mb-2">ระบบจะปรับเพิ่ม-ลดค่าชดเชยนี้ตามสัดส่วนปริมาตรที่ชงจริง แล้วบวกรวมในแถวน้ำร้อนให้อัตโนมัติ</p>
+
           <div class="water-config-header">
             <label class="radio-label">
               <input type="radio" name="waterMode" value="auto" checked />
@@ -388,7 +388,7 @@
             </label>
             <label class="radio-label">
               <input type="radio" name="waterMode" value="manual" />
-              <span><strong>กำหนดค่าน้ำร้อนเอง (g)</strong> — กรณีชั่งวัดค่าน้ำร้อนจริงได้ตัวเลขแน่นอนแล้ว</span>
+              <span><strong>กำหนดค่าน้ำร้อนตั้งต้นเอง (g)</strong> — กรณีชั่งวัดค่าน้ำร้อนจริงได้ตัวเลขแน่นอนแล้ว</span>
             </label>
           </div>
           <div id="manualWaterRow" class="manual-water-row hidden">

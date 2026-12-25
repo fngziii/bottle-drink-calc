@@ -1,14 +1,18 @@
 /**
  * ระบบคำนวณสูตรเครื่องดื่มบรรจุขวด (Bottle Brew Calculator)
  * คำนวณน้ำหนักชั่งบนตาชั่งดิจิทัล (g) แปลงเป็นปริมาตรจริง (ml) ตามความหนาแน่นของวัตถุดิบ
+ * + ค่าชดเชยน้ำแบบแปรผันตามสูตร (ต่อปริมาตรชง 3,000 ml) + ระบบติดตามการชงทีละรอบ
  */
 
 const STORAGE_KEYS = {
   RECIPES: 'bbc_recipes_v1',
   FACTORS: 'bbc_factors_v1',
   QUEUE: 'bbc_queue_v1',
-  PREFS: 'bbc_prefs_v1'
+  PREFS: 'bbc_prefs_v1',
+  MIGRATION: 'bbc_migrated_v2'
 };
+
+const DEFAULT_POT_MAX_ML = 3000;
 
 // ตารางค่าสัมประสิทธิ์แปลงน้ำหนักชั่งบนตาชั่ง (1 g) -> ปริมาตรจริง (ml)
 const DEFAULT_YIELD_FACTORS = [
@@ -84,7 +88,7 @@ const DEFAULT_YIELD_FACTORS = [
   }
 ];
 
-// 7 สูตรหลักตั้งต้น (ปริมาตรมาตรฐาน 2,000 ml ต่อสูตร)
+// 7 สูตรหลักตั้งต้น (ปริมาตรมาตรฐาน 2,000 ml ต่อสูตร + ค่าชดเชยน้ำต่อการชง 3,000 ml)
 const DEFAULT_RECIPES = [
   {
     id: 'coffee',
@@ -94,6 +98,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 500,
+    waterCompPer3000Ml: 80,
     note: 'ใส่น้ำกาแฟร้อนละลายน้ำตาลและครีมเทียม ตามด้วยนมข้นหวาน นมข้นจืด และเติมน้ำร้อนปิดท้าย',
     ingredients: [
       { name: 'น้ำตาลทราย', weightG: 150, category: 'sugar', adjustBySweetness: true },
@@ -111,6 +116,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 500,
+    waterCompPer3000Ml: 80,
     note: 'ใช้น้ำชาแดงร้อนละลายของแห้ง เติมนมข้นหวาน นมข้นจืด และเติมน้ำร้อนให้ได้ปริมาตรตามเป้า',
     ingredients: [
       { name: 'น้ำตาลทราย', weightG: 150, category: 'sugar', adjustBySweetness: true },
@@ -128,6 +134,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 500,
+    waterCompPer3000Ml: 80,
     note: 'ใช้น้ำชาเขียวสกัดร้อนละลายของแห้ง เติมนมข้นหวาน นมข้นจืด และเติมน้ำร้อนปิดท้าย',
     ingredients: [
       { name: 'น้ำตาลทราย', weightG: 150, category: 'sugar', adjustBySweetness: true },
@@ -145,6 +152,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 645,
+    waterCompPer3000Ml: 60,
     note: 'ละลายน้ำตาลทรายในน้ำกาแฟและน้ำร้อน คนให้ละลายใสก่อนบรรจุขวด',
     ingredients: [
       { name: 'น้ำกาแฟ (โอเลี้ยง)', weightG: 1200, category: 'liquid_base', adjustBySweetness: false },
@@ -159,6 +167,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 676,
+    waterCompPer3000Ml: 60,
     note: 'ละลายน้ำตาลและเกลือกับชาแดงและน้ำร้อนให้เข้ากัน แนะนำใส่น้ำมะนาวท้ายสุดเพื่อคงความหอมสดชื่น',
     ingredients: [
       { name: 'น้ำตาลทราย', weightG: 330, category: 'sugar', adjustBySweetness: true },
@@ -175,6 +184,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 1362,
+    waterCompPer3000Ml: 60,
     note: 'ใช้ผงโกโก้ทิวลิปผสมผงโกโก้แวน ตีละลายกับน้ำร้อนจัดก่อนเติมนมเพื่อไม่ให้ผงโกโก้จับตัวเป็นก้อน',
     ingredients: [
       { name: 'ผงโกโก้ทิวลิป', weightG: 50, category: 'powder', adjustBySweetness: false },
@@ -193,6 +203,7 @@ const DEFAULT_RECIPES = [
     baseVolumeMl: 2000,
     waterMode: 'auto',
     manualWaterG: 1353,
+    waterCompPer3000Ml: 60,
     note: 'ละลายน้ำตาลและครีมเทียมในน้ำร้อนก่อน แล้วจึงเติมน้ำแดง นมเมจิ และนมข้นจืด',
     ingredients: [
       { name: 'น้ำแดง', weightG: 225, category: 'syrup', adjustBySweetness: false },
@@ -217,19 +228,25 @@ const state = {
   directVolumeMl: 0,
   sweetnessPct: 100,
   vesselMode: 'pot', // 'pot' | 'pitcher'
-  potMaxMl: 5500,
+  potMaxMl: DEFAULT_POT_MAX_ML,
   potSplitStyle: 'equal', // 'equal' | 'full_remainder' | 'single'
-  lossPerBatchMl: 0,
   roundingMode: 'smart', // 'smart' | 'dec1' | 'int'
   weighMode: 'separate', // 'separate' | 'cumulative'
+  queueTotalsFilter: 'remaining', // 'remaining' | 'all'
+  batchProgress: {}, // { [groupId]: completedRoundCount }
   wakeLockEnabled: false,
   wakeLockSentinel: null,
   checkedKeys: new Set()
 };
 
-// ==================== STORAGE HELPERS ====================
+// ==================== STORAGE & MIGRATION ====================
 function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
+}
+
+function getDefaultWaterCompForRecipe(recipeId) {
+  const def = DEFAULT_RECIPES.find((r) => r.id === recipeId);
+  return def ? def.waterCompPer3000Ml : 60;
 }
 
 function loadState() {
@@ -237,7 +254,6 @@ function loadState() {
     const savedFactors = localStorage.getItem(STORAGE_KEYS.FACTORS);
     if (savedFactors) {
       const parsed = JSON.parse(savedFactors);
-      // Merge with defaults in case new categories exist
       state.factors = DEFAULT_YIELD_FACTORS.map((def) => {
         const found = parsed.find((p) => p.id === def.id);
         return found ? { ...def, factor: Number(found.factor) } : cloneDeep(def);
@@ -247,9 +263,20 @@ function loadState() {
     }
 
     const savedRecipes = localStorage.getItem(STORAGE_KEYS.RECIPES);
+    let recipesMigrated = false;
     if (savedRecipes) {
       const parsed = JSON.parse(savedRecipes);
-      state.recipes = Array.isArray(parsed) && parsed.length > 0 ? parsed : cloneDeep(DEFAULT_RECIPES);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        state.recipes = parsed.map((r) => {
+          if (r.waterCompPer3000Ml === undefined || r.waterCompPer3000Ml === null) {
+            recipesMigrated = true;
+            return { ...r, waterCompPer3000Ml: getDefaultWaterCompForRecipe(r.id) };
+          }
+          return r;
+        });
+      } else {
+        state.recipes = cloneDeep(DEFAULT_RECIPES);
+      }
     } else {
       state.recipes = cloneDeep(DEFAULT_RECIPES);
     }
@@ -259,15 +286,34 @@ function loadState() {
       state.queue = JSON.parse(savedQueue) || [];
     }
 
+    const hasMigratedV2 = localStorage.getItem(STORAGE_KEYS.MIGRATION) === '1';
     const savedPrefs = localStorage.getItem(STORAGE_KEYS.PREFS);
+    let prefsMigrated = false;
+
     if (savedPrefs) {
       const prefs = JSON.parse(savedPrefs);
-      if (prefs.potMaxMl) state.potMaxMl = Number(prefs.potMaxMl);
-      if (prefs.lossPerBatchMl !== undefined) state.lossPerBatchMl = Number(prefs.lossPerBatchMl);
+      if (prefs.potMaxMl) {
+        // อัปเกรดอัตโนมัติจากค่ามาตรฐานเก่า 5,500 ml -> 3,000 ml ครั้งแรกหลังอัปเดต v2
+        if (!hasMigratedV2 && Number(prefs.potMaxMl) === 5500) {
+          state.potMaxMl = DEFAULT_POT_MAX_ML;
+          prefsMigrated = true;
+        } else {
+          state.potMaxMl = Math.max(500, Number(prefs.potMaxMl));
+        }
+      }
+      if (prefs.potSplitStyle) state.potSplitStyle = prefs.potSplitStyle;
       if (prefs.roundingMode) state.roundingMode = prefs.roundingMode;
       if (prefs.vesselMode) state.vesselMode = prefs.vesselMode;
       if (prefs.weighMode) state.weighMode = prefs.weighMode;
     }
+
+    if (!hasMigratedV2) {
+      localStorage.setItem(STORAGE_KEYS.MIGRATION, '1');
+      prefsMigrated = true;
+    }
+
+    if (recipesMigrated) saveRecipes();
+    if (prefsMigrated) savePrefs();
 
     if (!state.recipes.some((r) => r.id === state.selectedRecipeId)) {
       state.selectedRecipeId = state.recipes[0].id;
@@ -276,6 +322,7 @@ function loadState() {
     console.error('Failed loading state:', err);
     state.factors = cloneDeep(DEFAULT_YIELD_FACTORS);
     state.recipes = cloneDeep(DEFAULT_RECIPES);
+    state.potMaxMl = DEFAULT_POT_MAX_ML;
   }
 }
 
@@ -296,7 +343,7 @@ function savePrefs() {
     STORAGE_KEYS.PREFS,
     JSON.stringify({
       potMaxMl: state.potMaxMl,
-      lossPerBatchMl: state.lossPerBatchMl,
+      potSplitStyle: state.potSplitStyle,
       roundingMode: state.roundingMode,
       vesselMode: state.vesselMode,
       weighMode: state.weighMode
@@ -310,17 +357,12 @@ function getFactorForCategory(categoryId) {
   return found ? Number(found.factor) : 1.0;
 }
 
-function getCategoryName(categoryId) {
-  const found = state.factors.find((f) => f.id === categoryId);
-  return found ? found.name : categoryId;
-}
-
 /**
  * คำนวณสูตรสำหรับปริมาตรเป้าหมาย 1 หม้อ/เหยือก (targetMl)
- * - ลดเฉพาะวัตถุดิบที่ adjustBySweetness === true (เช่น น้ำตาลทราย) ตาม sweetnessPct
- * - คำนวณน้ำร้อนอัตโนมัติ (หรือ manual + ชดเชยน้ำตาลที่ลดลง) + บวกค่าเผื่อติดหม้อ lossMl
+ * - ลดเฉพาะวัตถุดิบที่ adjustBySweetness === true (น้ำตาลทราย) ตาม sweetnessPct
+ * - คำนวณน้ำร้อนสุทธิ + บวกค่าชดเชยน้ำประจำสูตร (waterCompPer3000Ml ปรับสัดส่วนตาม targetMl / 3000)
  */
-function calculateSingleBatch(recipe, targetMl, sweetnessPct, lossMl) {
+function calculateSingleBatch(recipe, targetMl, sweetnessPct) {
   const baseVol = Number(recipe.baseVolumeMl) || 2000;
   const scale = targetMl / baseVol;
   const sweetRatio = Math.max(0, Number(sweetnessPct) / 100);
@@ -338,8 +380,6 @@ function calculateSingleBatch(recipe, targetMl, sweetnessPct, lossMl) {
 
     if (ing.adjustBySweetness && sweetRatio !== 1) {
       const normalVolMl = weight100 * factor;
-      // ถ้าหวานน้อยลง (sweetRatio < 1) ปริมาตรจริงหายไป -> ต้องเติมน้ำชดเชย (+)
-      // ถ้าหวานเพิ่มขึ้น (sweetRatio > 1) ปริมาตรน้ำตาลเพิ่ม -> ลดน้ำลง (-)
       totalSweetnessCompensatedMl += normalVolMl - realVolumeMl;
     }
 
@@ -354,7 +394,7 @@ function calculateSingleBatch(recipe, targetMl, sweetnessPct, lossMl) {
     };
   });
 
-  // คำนวณน้ำร้อนสุทธิ (ก่อนบวกเผื่อระเหย/ติดหม้อ)
+  // คำนวณน้ำร้อนสุทธิ (ก่อนบวกค่าชดเชยน้ำประจำสูตร)
   let netHotWaterMl = 0;
   if (recipe.waterMode === 'manual') {
     const manualScaled = (Number(recipe.manualWaterG) || 0) * scale;
@@ -363,8 +403,10 @@ function calculateSingleBatch(recipe, targetMl, sweetnessPct, lossMl) {
     netHotWaterMl = Math.max(0, targetMl - totalIngredientsRealVolMl);
   }
 
-  const effectiveLossMl = targetMl > 0 ? Number(lossMl) || 0 : 0;
-  const hotWaterWeighG = Math.max(0, netHotWaterMl + effectiveLossMl);
+  // ค่าชดเชยน้ำประจำสูตรแบบแปรผันตามปริมาณน้ำที่ชง (อ้างอิงต่อ 3,000 ml)
+  const compPer3000 = Math.max(0, Number(recipe.waterCompPer3000Ml ?? getDefaultWaterCompForRecipe(recipe.id)) || 0);
+  const waterCompMl = targetMl > 0 ? (targetMl / 3000) * compPer3000 : 0;
+  const hotWaterWeighG = Math.max(0, netHotWaterMl + waterCompMl);
 
   return {
     targetMl,
@@ -374,19 +416,24 @@ function calculateSingleBatch(recipe, targetMl, sweetnessPct, lossMl) {
     totalIngredientsRealVolMl,
     totalSweetnessCompensatedMl,
     netHotWaterMl,
-    lossMl: effectiveLossMl,
+    compPer3000,
+    waterCompMl,
     hotWaterWeighG
   };
 }
 
 /**
- * แบ่งรอบการชงตามภาชนะที่เลือก (หม้อใหญ่ vs เหยือกตวง 2,000 ml)
- * คืนค่ารายการกลุ่มรอบชง เช่น [{ label, repeatCount, volumeMl, calc }]
+ * แบ่งรอบการชงตามภาชนะที่เลือก (หม้อ/ถัง 3,000 ml vs เหยือกตวง 2,000 ml)
+ * กรณีรอบไม่เท่ากัน (เช่น หม้อเต็ม + หม้อเศษ หรือ เหยือกเต็ม + เหยือกเศษ) จะคืน 2 การ์ดแสดงพร้อมกันได้
  */
-function buildVesselBatches(recipe, totalVolumeMl, sweetnessPct, lossPerBatchMl) {
+function buildVesselBatches(recipe, totalVolumeMl, sweetnessPct, vesselOpts = null) {
   if (totalVolumeMl <= 0) return [];
 
-  if (state.vesselMode === 'pitcher') {
+  const vesselMode = vesselOpts?.vesselMode || state.vesselMode;
+  const potMaxMl = Math.max(500, Number(vesselOpts?.potMaxMl || state.potMaxMl) || DEFAULT_POT_MAX_ML);
+  const potSplitStyle = vesselOpts?.potSplitStyle || state.potSplitStyle;
+
+  if (vesselMode === 'pitcher') {
     const PITCHER_MAX = 2000;
     const fullCount = Math.floor(totalVolumeMl / PITCHER_MAX);
     const remainderMl = Math.round((totalVolumeMl - fullCount * PITCHER_MAX) * 100) / 100;
@@ -395,83 +442,99 @@ function buildVesselBatches(recipe, totalVolumeMl, sweetnessPct, lossPerBatchMl)
     if (fullCount > 0) {
       groups.push({
         id: 'pitcher_full',
-        title: fullCount > 1 ? `เหยือกตวงเต็ม 2,000 ml (ชงเหมือนกัน ${fullCount} รอบ)` : 'เหยือกตวงเต็ม 2,000 ml (1 รอบ)',
+        shortLabel: 'เหยือกเต็ม 2,000 ml',
+        title: fullCount > 1 ? `เหยือกตวงเต็ม 2,000 ml (${fullCount} รอบเท่ากัน)` : 'เหยือกตวงเต็ม 2,000 ml (1 รอบ)',
         repeatCount: fullCount,
         volumeMl: PITCHER_MAX,
         showPitcherMark: true,
-        calc: calculateSingleBatch(recipe, PITCHER_MAX, sweetnessPct, lossPerBatchMl)
+        calc: calculateSingleBatch(recipe, PITCHER_MAX, sweetnessPct)
       });
     }
 
     if (remainderMl > 0.5) {
       groups.push({
         id: 'pitcher_rem',
+        shortLabel: `เหยือกเศษ ${formatInt(remainderMl)} ml`,
         title: fullCount > 0 ? `เหยือกตวงรอบเศษ (${formatInt(remainderMl)} ml • 1 รอบ)` : `ชงใส่เหยือกตวง (${formatInt(remainderMl)} ml • 1 รอบ)`,
         repeatCount: 1,
         volumeMl: remainderMl,
         showPitcherMark: true,
-        calc: calculateSingleBatch(recipe, remainderMl, sweetnessPct, lossPerBatchMl)
+        calc: calculateSingleBatch(recipe, remainderMl, sweetnessPct)
       });
     }
 
     return groups;
   }
 
-  // โหมดหม้อใหญ่ (pot)
-  const potMax = Math.max(500, Number(state.potMaxMl) || 5500);
-  if (totalVolumeMl <= potMax || state.potSplitStyle === 'single') {
+  // โหมดถัง / หม้อ (pot)
+  if (totalVolumeMl <= potMaxMl || potSplitStyle === 'single') {
     return [
       {
         id: 'pot_single',
-        title: totalVolumeMl > potMax ? 'ชงรวมรวดเดียว (เกินความจุหม้อที่ตั้งไว้)' : 'ชงรวมรวดเดียวใส่หม้อใหญ่ (1 หม้อ)',
+        shortLabel: `หม้อ ${formatInt(totalVolumeMl)} ml`,
+        title: totalVolumeMl > potMaxMl ? 'ชงรวมรวดเดียว (เกินความจุหม้อที่ตั้งไว้)' : 'ชงรวดเดียว 1 หม้อ',
         repeatCount: 1,
         volumeMl: totalVolumeMl,
-        showPitcherMark: totalVolumeMl <= 2000,
-        calc: calculateSingleBatch(recipe, totalVolumeMl, sweetnessPct, lossPerBatchMl)
+        showPitcherMark: false,
+        calc: calculateSingleBatch(recipe, totalVolumeMl, sweetnessPct)
       }
     ];
   }
 
-  if (state.potSplitStyle === 'equal') {
-    const numPots = Math.ceil(totalVolumeMl / potMax);
+  if (potSplitStyle === 'equal') {
+    const numPots = Math.ceil(totalVolumeMl / potMaxMl);
     const eachPotMl = totalVolumeMl / numPots;
     return [
       {
         id: 'pot_equal',
-        title: `แบ่งชงเท่ากัน ${numPots} หม้อ (หม้อละ ${formatSmartNum(eachPotMl)} ml)`,
+        shortLabel: `หม้อละ ${formatSmartNum(eachPotMl)} ml`,
+        title: `แบ่งชงเท่ากัน ${numPots} รอบ (รอบละ ${formatSmartNum(eachPotMl)} ml)`,
         repeatCount: numPots,
         volumeMl: eachPotMl,
         showPitcherMark: false,
-        calc: calculateSingleBatch(recipe, eachPotMl, sweetnessPct, lossPerBatchMl)
+        calc: calculateSingleBatch(recipe, eachPotMl, sweetnessPct)
       }
     ];
   }
 
-  // full_remainder สำหรับหม้อใหญ่
-  const fullPots = Math.floor(totalVolumeMl / potMax);
-  const remPotMl = Math.round((totalVolumeMl - fullPots * potMax) * 100) / 100;
+  // full_remainder สำหรับหม้อใหญ่ -> แสดง 2 การ์ดพร้อมกันเมื่อมีเศษ
+  const fullPots = Math.floor(totalVolumeMl / potMaxMl);
+  const remPotMl = Math.round((totalVolumeMl - fullPots * potMaxMl) * 100) / 100;
   const groups = [];
   if (fullPots > 0) {
     groups.push({
       id: 'pot_full',
-      title: `หม้อเต็ม ${formatInt(potMax)} ml (${fullPots} หม้อ)`,
+      shortLabel: `หม้อเต็ม ${formatInt(potMaxMl)} ml`,
+      title: `หม้อเต็ม ${formatInt(potMaxMl)} ml (${fullPots} รอบ)`,
       repeatCount: fullPots,
-      volumeMl: potMax,
+      volumeMl: potMaxMl,
       showPitcherMark: false,
-      calc: calculateSingleBatch(recipe, potMax, sweetnessPct, lossPerBatchMl)
+      calc: calculateSingleBatch(recipe, potMaxMl, sweetnessPct)
     });
   }
   if (remPotMl > 0.5) {
     groups.push({
       id: 'pot_rem',
-      title: `หม้อเศษ ${formatInt(remPotMl)} ml (1 หม้อ)`,
+      shortLabel: `หม้อเศษ ${formatInt(remPotMl)} ml`,
+      title: `หม้อเศษ ${formatInt(remPotMl)} ml (1 รอบ)`,
       repeatCount: 1,
       volumeMl: remPotMl,
-      showPitcherMark: remPotMl <= 2000,
-      calc: calculateSingleBatch(recipe, remPotMl, sweetnessPct, lossPerBatchMl)
+      showPitcherMark: false,
+      calc: calculateSingleBatch(recipe, remPotMl, sweetnessPct)
     });
   }
   return groups;
+}
+
+function getTotalRounds(groups) {
+  return groups.reduce((sum, g) => sum + g.repeatCount, 0);
+}
+
+function getDoneRounds(groups, progressMap) {
+  return groups.reduce((sum, g) => {
+    const done = Math.max(0, Math.min(g.repeatCount, Number(progressMap?.[g.id] || 0)));
+    return sum + done;
+  }, 0);
 }
 
 // ==================== FORMATTING HELPERS ====================
@@ -481,12 +544,13 @@ function formatWeight(val) {
     return Math.round(num).toLocaleString('th-TH');
   }
   if (state.roundingMode === 'dec1') {
-    return (Math.round(num * 10) / 10).toLocaleString('th-TH', {
-      minimumFractionDigits: num % 1 === 0 ? 0 : 1,
+    const r = Math.round(num * 10) / 10;
+    return r.toLocaleString('th-TH', {
+      minimumFractionDigits: r % 1 === 0 ? 0 : 1,
       maximumFractionDigits: 1
     });
   }
-  // 'smart': ถ้าค่าน้อยกว่า 25g (เช่น เกลือ 6.8g) แสดงทศนิยม 1 ตำแหน่งเพื่อไม่ให้รสเพี้ยน นอกนั้นปัดจำนวนเต็มกรัมให้อ่านไว
+  // 'smart': น้อยกว่า 25g (เช่น เกลือ 6.8g) แสดงทศนิยม 1 ตำแหน่ง นอกนั้นปัดจำนวนเต็มกรัมให้อ่านไว
   if (num > 0 && num < 25) {
     const r = Math.round(num * 10) / 10;
     return r.toLocaleString('th-TH', { maximumFractionDigits: 1 });
@@ -523,7 +587,29 @@ function showToast(msg) {
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
     toast.classList.add('hidden');
-  }, 2600);
+  }, 2800);
+}
+
+function resetCalculatorInputsToZero() {
+  state.qty200 = 0;
+  state.qty120 = 0;
+  state.directVolumeMl = 0;
+  state.activeQueueUid = null;
+  state.batchProgress = {};
+  state.checkedKeys.clear();
+
+  const q200El = document.getElementById('qty200');
+  const q120El = document.getElementById('qty120');
+  const volEl = document.getElementById('directVolumeMl');
+  if (q200El) q200El.value = 0;
+  if (q120El) q120El.value = 0;
+  if (volEl) volEl.value = 0;
+}
+
+function onManualOrderEdited() {
+  state.activeQueueUid = null;
+  state.batchProgress = {};
+  state.checkedKeys.clear();
 }
 
 const ICED_CUP_STYLES = {
@@ -556,6 +642,106 @@ function renderDrinkIconHtml(recipeId, fallbackIcon) {
   return escapeHtml(fallbackIcon || '🧋');
 }
 
+// ==================== QUEUE PROGRESS SYNC ====================
+function findMatchingQueueItem(recipe, totalVol) {
+  if (state.activeQueueUid) {
+    return state.queue.find((q) => q.uid === state.activeQueueUid) || null;
+  }
+  if (!recipe || totalVol <= 0) return null;
+  return (
+    state.queue.find(
+      (q) =>
+        q.status !== 'done' &&
+        q.recipeId === recipe.id &&
+        q.totalVolumeMl === totalVol &&
+        (q.sweetnessPct ?? 100) === state.sweetnessPct
+    ) ||
+    state.queue.find(
+      (q) => q.status !== 'done' && q.recipeId === recipe.id && q.totalVolumeMl === totalVol
+    ) ||
+    null
+  );
+}
+
+function syncBatchProgressToQueue(groups) {
+  const recipe = getSelectedRecipe();
+  const totalVol = getCurrentTotalVolumeMl();
+  const target = findMatchingQueueItem(recipe, totalVol);
+  const totalAll = getTotalRounds(groups);
+  const doneAll = getDoneRounds(groups, state.batchProgress);
+
+  if (target) {
+    target.batchProgress = cloneDeep(state.batchProgress);
+    target.doneRounds = doneAll;
+    target.totalRounds = totalAll;
+    target.vesselMode = state.vesselMode;
+    target.potMaxMl = state.potMaxMl;
+    target.potSplitStyle = state.potSplitStyle;
+    if (doneAll >= totalAll && totalAll > 0) {
+      target.status = 'done';
+    } else if (doneAll > 0) {
+      target.status = 'partial';
+    } else {
+      target.status = 'pending';
+    }
+    saveQueue();
+  }
+  return { target, doneAll, totalAll };
+}
+
+function clearChecklistForGroup(groupId) {
+  Array.from(state.checkedKeys).forEach((k) => {
+    if (k.startsWith(`${groupId}_`)) {
+      state.checkedKeys.delete(k);
+    }
+  });
+}
+
+function completeRoundForGroup(groupId, groups) {
+  const group = groups.find((g) => g.id === groupId);
+  if (!group) return;
+
+  const currentDone = Number(state.batchProgress[groupId] || 0);
+  if (currentDone < group.repeatCount) {
+    state.batchProgress[groupId] = currentDone + 1;
+  }
+  clearChecklistForGroup(groupId);
+
+  const recipe = getSelectedRecipe();
+  const { target, doneAll, totalAll } = syncBatchProgressToQueue(groups);
+
+  if (doneAll >= totalAll && totalAll > 0) {
+    const labelName = target ? target.recipeName : recipe ? recipe.name : '';
+    resetCalculatorInputsToZero();
+    renderQueue();
+    renderCalculator();
+    switchTab('queue');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`ชง "${labelName}" ครบทั้ง ${totalAll} รอบเสร็จแล้ว! 🎉`);
+  } else {
+    renderQueue();
+    renderCalculator();
+    showToast(`ชงเสร็จแล้ว ${doneAll}/${totalAll} รอบ! ล้างติ๊กถูกให้พร้อมชงรอบถัดไปแล้ว`);
+  }
+}
+
+function toggleRoundPill(groupId, roundIndex, groups) {
+  const group = groups.find((g) => g.id === groupId);
+  if (!group) return;
+
+  const currentDone = Number(state.batchProgress[groupId] || 0);
+  if (roundIndex <= currentDone) {
+    // แตะรอบที่เสร็จแล้วเพื่อย้อนกลับ
+    state.batchProgress[groupId] = roundIndex - 1;
+    syncBatchProgressToQueue(groups);
+    renderQueue();
+    renderCalculator();
+    showToast(`ย้อนกลับไปสถานะชงรอบที่ ${roundIndex}`);
+  } else if (roundIndex === currentDone + 1) {
+    completeRoundForGroup(groupId, groups);
+  }
+}
+
 // ==================== UI RENDERERS ====================
 function renderRecipeSelector() {
   const grid = document.getElementById('recipeGrid');
@@ -575,8 +761,7 @@ function renderRecipeSelector() {
     `;
     btn.addEventListener('click', () => {
       state.selectedRecipeId = recipe.id;
-      state.activeQueueUid = null;
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderRecipeSelector();
       renderCalculator();
     });
@@ -611,35 +796,49 @@ function renderCalculator() {
   } else {
     const eq200 = Math.floor(totalVol / 200);
     const eq120 = Math.floor(totalVol / 120);
-    hintText = `กรอกขวด 200ml ได้ ~${eq200} ขวด หรือ ขวด 120ml ได้ ~${eq120} ขวด`;
+    hintText =
+      totalVol > 0
+        ? `กรอกขวด 200ml ได้ ~${eq200} ขวด หรือ ขวด 120ml ได้ ~${eq120} ขวด`
+        : 'กรุณาระบุปริมาตรที่ต้องการชง';
   }
   document.getElementById('totalVolumeBottleHint').textContent = hintText;
 
   // Pot sub-options visibility & advanced summary
   const potOptionsBar = document.getElementById('potOptionsBar');
-  const potSplitModeWrap = document.getElementById('potSplitModeWrap');
+  const pitcherNote = document.getElementById('pitcherModeSettingNote');
   if (state.vesselMode === 'pot') {
     potOptionsBar.classList.remove('hidden');
-    if (totalVol > state.potMaxMl) {
-      potSplitModeWrap.classList.remove('hidden');
-    } else {
-      potSplitModeWrap.classList.add('hidden');
-    }
+    if (pitcherNote) pitcherNote.classList.add('hidden');
   } else {
     potOptionsBar.classList.add('hidden');
+    if (pitcherNote) pitcherNote.classList.remove('hidden');
+  }
+
+  // Update Vessel card title to reflect current potMaxMl
+  const potCardTitle = document.querySelector('.vessel-card[data-vessel="pot"] .vc-title');
+  if (potCardTitle) {
+    potCardTitle.textContent = `🍲 ชงใส่ถัง / หม้อ (${formatInt(state.potMaxMl)} ml)`;
   }
 
   const advSummaryEl = document.getElementById('advancedSummaryText');
   if (advSummaryEl) {
-    const vesselText =
-      state.vesselMode === 'pot' ? `หม้อ ${formatInt(state.potMaxMl)} ml` : 'เหยือก 2,000 ml';
-    advSummaryEl.textContent = `${vesselText} • เผื่อ ${formatInt(state.lossPerBatchMl)} ml`;
+    if (state.vesselMode === 'pot') {
+      const splitLabel =
+        state.potSplitStyle === 'equal'
+          ? 'หารเท่ากัน'
+          : state.potSplitStyle === 'full_remainder'
+          ? 'หม้อเต็ม+เศษ'
+          : 'รวมก้อนเดียว';
+      advSummaryEl.textContent = `หม้อ ${formatInt(state.potMaxMl)} ml • ${splitLabel}`;
+    } else {
+      advSummaryEl.textContent = 'เหยือก 2,000 ml • แยกเต็ม+เศษ';
+    }
   }
 
   // Sweetness info note
   const sweetNote = document.getElementById('sweetnessNote');
   if (state.sweetnessPct !== 100 && totalVol > 0) {
-    const fullBatchSample = calculateSingleBatch(recipe, totalVol, state.sweetnessPct, 0);
+    const fullBatchSample = calculateSingleBatch(recipe, totalVol, state.sweetnessPct);
     const compMl = fullBatchSample.totalSweetnessCompensatedMl;
     sweetNote.classList.remove('hidden');
     if (compMl >= 0) {
@@ -660,11 +859,32 @@ function renderCalculator() {
   const outputArea = document.getElementById('batchesOutputArea');
   outputArea.innerHTML = '';
 
+  const finishBtn = document.getElementById('btnFinishBrew');
+
+  if (totalVol <= 0) {
+    state.activeQueueUid = null;
+    state.batchProgress = {};
+    outputArea.innerHTML = `
+      <div class="zero-volume-state">
+        <p style="font-size:1.8rem;margin-bottom:6px;">⚖️</p>
+        <p>กรอกจำนวนขวดด้านซ้ายเพื่อแสดงน้ำหนักวัตถุดิบที่ต้องชั่ง</p>
+      </div>
+    `;
+    finishBtn.textContent = '✅ ชงเสร็จแล้ว (ไปดูคิวชงน้ำ)';
+    return;
+  }
+
+  const groups = buildVesselBatches(recipe, totalVol, state.sweetnessPct);
+  const totalRoundsAll = getTotalRounds(groups);
+  const doneRoundsAll = getDoneRounds(groups, state.batchProgress);
+  const remainingRoundsAll = Math.max(0, totalRoundsAll - doneRoundsAll);
+
   if (state.activeQueueUid) {
+    const progressSuffix = totalRoundsAll > 1 ? ` • ชงแล้ว ${doneRoundsAll}/${totalRoundsAll} รอบ` : '';
     const qBanner = document.createElement('div');
     qBanner.className = 'active-queue-banner';
     qBanner.innerHTML = `
-      <span>📋 กำลังชงตามคิว: <strong>${escapeHtml(recipe.name)} (${formatInt(totalVol)} ml)</strong></span>
+      <span>📋 กำลังชงตามคิว: <strong>${escapeHtml(recipe.name)} (${formatInt(totalVol)} ml${progressSuffix})</strong></span>
       <button type="button" class="btn-ghost btn-sm" id="btnUnlinkQueue" style="padding:2px 8px;font-size:0.76rem;">ยกเลิกผูกคิว</button>
     `;
     outputArea.appendChild(qBanner);
@@ -672,16 +892,6 @@ function renderCalculator() {
       state.activeQueueUid = null;
       renderCalculator();
     });
-  }
-
-  if (totalVol <= 0) {
-    outputArea.innerHTML = `
-      <div class="zero-volume-state">
-        <p style="font-size:1.8rem;margin-bottom:6px;">⚖️</p>
-        <p>กรอกจำนวนขวดด้านซ้ายเพื่อแสดงน้ำหนักวัตถุดิบที่ต้องชั่ง</p>
-      </div>
-    `;
-    return;
   }
 
   if (recipe.note) {
@@ -700,16 +910,67 @@ function renderCalculator() {
     outputArea.appendChild(cumBanner);
   }
 
-  const groups = buildVesselBatches(recipe, totalVol, state.sweetnessPct, state.lossPerBatchMl);
+  // อัปเดตข้อความปุ่มหลักด้านล่างตามจำนวนรอบที่เหลือ
+  if (totalRoundsAll <= 1) {
+    finishBtn.textContent = '✅ ชงเสร็จแล้ว (ไปดูคิวชงน้ำ)';
+  } else if (remainingRoundsAll > 1) {
+    if (groups.length === 1) {
+      finishBtn.textContent = `✅ ชงรอบที่ ${doneRoundsAll + 1} เสร็จแล้ว (เริ่มรอบที่ ${doneRoundsAll + 2})`;
+    } else {
+      finishBtn.textContent = `✅ ชงเสร็จเพิ่ม 1 รอบ (${doneRoundsAll + 1}/${totalRoundsAll} รอบ)`;
+    }
+  } else if (remainingRoundsAll === 1) {
+    finishBtn.textContent = `✅ ชงรอบสุดท้ายเสร็จแล้ว (${totalRoundsAll}/${totalRoundsAll} • จบคิวนี้)`;
+  } else {
+    finishBtn.textContent = '✅ ชงครบทุกรอบแล้ว → ไปดูคิวชงน้ำ';
+  }
 
-  groups.forEach((group, gIdx) => {
+  groups.forEach((group) => {
+    const doneForGroup = Math.min(group.repeatCount, Number(state.batchProgress[group.id] || 0));
+    const isGroupAllDone = doneForGroup >= group.repeatCount;
+
     const card = document.createElement('div');
-    card.className = 'batch-card';
+    card.className = `batch-card ${totalRoundsAll > 1 && isGroupAllDone ? 'batch-all-done' : ''}`;
 
     const repeatBadge =
       group.repeatCount > 1
-        ? `<span class="batch-repeat-pill">ทำซ้ำ ${group.repeatCount} รอบ</span>`
+        ? `<span class="batch-repeat-pill">${doneForGroup}/${group.repeatCount} รอบ</span>`
         : '';
+
+    // แถบติดตามรอบ (แสดงเมื่อมีมากกว่า 1 รอบทั้งหมด เช่น 6,000ml 2 รอบ หรือ 2 การ์ดไม่เท่ากัน)
+    let roundTrackerHtml = '';
+    if (totalRoundsAll > 1) {
+      let pillsHtml = '';
+      for (let r = 1; r <= group.repeatCount; r++) {
+        let cls = 'upcoming';
+        let label = group.repeatCount > 1 ? `○ รอบที่ ${r}` : '○ รอชง';
+        if (r <= doneForGroup) {
+          cls = 'done';
+          label = group.repeatCount > 1 ? `✅ รอบที่ ${r}` : '✅ ชงเสร็จแล้ว';
+        } else if (r === doneForGroup + 1) {
+          cls = 'current';
+          label = group.repeatCount > 1 ? `⏳ รอบที่ ${r} (กำลังชง)` : '⏳ รอชงรอบนี้';
+        }
+        pillsHtml += `<button type="button" class="round-pill ${cls}" data-round-group="${group.id}" data-round-idx="${r}">${label}</button>`;
+      }
+
+      const roundBtnLabel = isGroupAllDone
+        ? `✅ ครบ ${group.repeatCount} รอบแล้ว`
+        : group.repeatCount > 1
+        ? `✅ จบรอบที่ ${doneForGroup + 1}`
+        : state.vesselMode === 'pitcher'
+        ? '✅ ชงเหยือกนี้เสร็จแล้ว'
+        : '✅ ชงหม้อนี้เสร็จแล้ว';
+
+      roundTrackerHtml = `
+        <div class="round-tracker-bar">
+          <div class="round-pills-wrap">${pillsHtml}</div>
+          <button type="button" class="btn-round-done ${isGroupAllDone ? 'is-completed' : ''}" data-complete-group="${group.id}">
+            ${roundBtnLabel}
+          </button>
+        </div>
+      `;
+    }
 
     let runningTotalG = 0;
     let rowsHtml = '';
@@ -724,8 +985,9 @@ function renderCalculator() {
       runningTotalG += item.weightG;
       const displayNum = isCumulative ? formatWeight(runningTotalG) : formatWeight(item.weightG);
       const prefixHtml = isCumulative ? '<span class="cum-prefix">ถึง</span>' : '';
+      // ในโหมดสะสม แสดงยอดเติมเพิ่มละเอียด 0.1g เพื่อให้บวกเลขแล้วตรงกับยอดสะสมไม่สับสน
       const metaText = isCumulative
-        ? `เติมเพิ่ม +${formatWeight(item.weightG)} g • ปริมาตรจริง ≈ ${formatSmartNum(item.realVolumeMl)} ml`
+        ? `เติมเพิ่ม +${formatSmartNum(item.weightG)} g • ปริมาตรจริง ≈ ${formatSmartNum(item.realVolumeMl)} ml`
         : `ปริมาตรจริงเมื่อละลาย ≈ ${formatSmartNum(item.realVolumeMl)} ml`;
       const rightSubText = isCumulative ? 'ตัวเลขรวมบนตาชั่ง' : 'ชั่งบนตาชั่ง';
 
@@ -747,16 +1009,16 @@ function renderCalculator() {
       `;
     });
 
-    // Hot Water Row
+    // Hot Water Row (แบบ ก: บวกรวมค่าชดเชยน้ำประจำสูตรลงในแถวน้ำร้อน พร้อมอธิบายชัดใต้บรรทัด)
     const waterKey = `${group.id}_water`;
     const waterChecked = state.checkedKeys.has(waterKey);
-    const lossNote =
-      group.calc.lossMl > 0
-        ? `รวมเผื่อระเหย/ติดหม้อ +${formatInt(group.calc.lossMl)}g แล้ว (น้ำสุทธิ ${formatSmartNum(group.calc.netHotWaterMl)}g)`
+    const compText =
+      group.calc.waterCompMl > 0
+        ? `น้ำสุทธิ ${formatSmartNum(group.calc.netHotWaterMl)} g + ชดเชยน้ำสูตร +${formatSmartNum(group.calc.waterCompMl)} g`
         : `น้ำสุทธิ ${formatSmartNum(group.calc.netHotWaterMl)} g`;
 
     const pitcherHint = group.showPitcherMark
-      ? `<div><span class="pitcher-line-hint">หรือเทน้ำร้อนปรับระดับจนถึงขีดรวม ${formatInt(group.volumeMl)} ml</span></div>`
+      ? `<div><span class="pitcher-line-hint">หรือเทน้ำร้อนปรับระดับในเหยือก (รวมชดเชย +${formatSmartNum(group.calc.waterCompMl)} ml แล้ว)</span></div>`
       : '';
 
     runningTotalG += group.calc.hotWaterWeighG;
@@ -765,9 +1027,9 @@ function renderCalculator() {
       : formatWeight(group.calc.hotWaterWeighG);
     const waterPrefixHtml = isCumulative ? '<span class="cum-prefix">ถึง</span>' : '';
     const waterMetaText = isCumulative
-      ? `เติมน้ำร้อนเพิ่ม +${formatWeight(group.calc.hotWaterWeighG)} g (${lossNote})`
-      : lossNote;
-    const waterRightSub = isCumulative ? 'ยอดรวมสุดท้ายบนตาชั่ง' : 'ml บนตาชั่ง';
+      ? `เติมน้ำร้อนเพิ่ม +${formatSmartNum(group.calc.hotWaterWeighG)} g (${compText})`
+      : compText;
+    const waterRightSub = isCumulative ? 'ยอดรวมสุดท้ายบนตาชั่ง' : 'ชั่งรวมชดเชยแล้ว';
 
     rowsHtml += `
       <li class="ing-row water-row ${waterChecked ? 'checked' : ''}" data-check-key="${waterKey}">
@@ -795,6 +1057,7 @@ function renderCalculator() {
         </div>
         <span class="batch-vol-pill">ได้น้ำพร้อมกรอก ${formatSmartNum(group.volumeMl)} ml / รอบ</span>
       </div>
+      ${roundTrackerHtml}
       <ul class="ing-checklist">
         ${rowsHtml}
       </ul>
@@ -813,11 +1076,48 @@ function renderCalculator() {
       });
     });
 
+    // Bind round pills & per-card finish button
+    card.querySelectorAll('.round-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        const gid = pill.getAttribute('data-round-group');
+        const rIdx = parseInt(pill.getAttribute('data-round-idx'), 10);
+        toggleRoundPill(gid, rIdx, groups);
+      });
+    });
+
+    const roundDoneBtn = card.querySelector('[data-complete-group]');
+    if (roundDoneBtn) {
+      roundDoneBtn.addEventListener('click', () => {
+        const gid = roundDoneBtn.getAttribute('data-complete-group');
+        if (isGroupAllDone) {
+          // กดปุ่มตอนครบแล้ว -> ย้อนกลับ 1 รอบเผื่อกดพลาด
+          state.batchProgress[gid] = Math.max(0, group.repeatCount - 1);
+          syncBatchProgressToQueue(groups);
+          renderQueue();
+          renderCalculator();
+          showToast('ย้อนสถานะกลับไป 1 รอบแล้ว');
+        } else {
+          completeRoundForGroup(gid, groups);
+        }
+      });
+    }
+
     outputArea.appendChild(card);
   });
 }
 
 // ==================== QUEUE TAB ====================
+function computeQueueItemBatches(item) {
+  const liveRecipe = state.recipes.find((r) => r.id === item.recipeId);
+  if (!liveRecipe) return null;
+  const vesselOpts = {
+    vesselMode: item.vesselMode || state.vesselMode,
+    potMaxMl: item.potMaxMl || state.potMaxMl,
+    potSplitStyle: item.potSplitStyle || state.potSplitStyle
+  };
+  return buildVesselBatches(liveRecipe, item.totalVolumeMl, item.sweetnessPct ?? 100, vesselOpts);
+}
+
 function addCurrentToQueue() {
   const recipe = getSelectedRecipe();
   const totalVol = getCurrentTotalVolumeMl();
@@ -829,26 +1129,30 @@ function addCurrentToQueue() {
   const q200 = state.inputMode === 'bottles' ? Math.max(0, Math.floor(Number(state.qty200) || 0)) : 0;
   const q120 = state.inputMode === 'bottles' ? Math.max(0, Math.floor(Number(state.qty120) || 0)) : 0;
 
-  // คำนวณยอดรวมของออเดอร์นี้
-  const groups = buildVesselBatches(recipe, totalVol, state.sweetnessPct, state.lossPerBatchMl);
+  const groups = buildVesselBatches(recipe, totalVol, state.sweetnessPct);
   const aggregatedIngredients = {};
   let totalHotWaterG = 0;
 
   groups.forEach((g) => {
     const mult = g.repeatCount;
     g.calc.items.forEach((it) => {
-      if (!aggregatedIngredients[it.name]) {
-        aggregatedIngredients[it.name] = 0;
-      }
-      aggregatedIngredients[it.name] += it.weightG * mult;
+      aggregatedIngredients[it.name] = (aggregatedIngredients[it.name] || 0) + it.weightG * mult;
     });
     totalHotWaterG += g.calc.hotWaterWeighG * mult;
   });
 
+  const totalRounds = getTotalRounds(groups);
   const newUid = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
   state.queue.push({
     uid: newUid,
     status: 'pending',
+    doneRounds: 0,
+    totalRounds,
+    batchProgress: {},
+    vesselMode: state.vesselMode,
+    potMaxMl: state.potMaxMl,
+    potSplitStyle: state.potSplitStyle,
     recipeId: recipe.id,
     recipeName: recipe.name,
     recipeIcon: recipe.icon,
@@ -862,10 +1166,11 @@ function addCurrentToQueue() {
   });
 
   state.activeQueueUid = newUid;
+  state.batchProgress = {};
   saveQueue();
   renderQueue();
   renderCalculator();
-  showToast(`เพิ่ม "${recipe.name} (${formatInt(totalVol)} ml)" เข้าคิวชงน้ำแล้ว`);
+  showToast(`เพิ่ม "${recipe.name} (${formatInt(totalVol)} ml • ${totalRounds} รอบ)" เข้าคิวชงน้ำแล้ว`);
 }
 
 function loadQueueItemIntoCalculator(item) {
@@ -880,6 +1185,24 @@ function loadQueueItemIntoCalculator(item) {
   state.inputMode = item.inputMode || 'bottles';
   state.sweetnessPct = item.sweetnessPct ?? 100;
   state.checkedKeys.clear();
+
+  // คืนค่าภาชนะและสถานะรอบที่ชงค้างไว้ของคิวนี้
+  if (item.vesselMode) {
+    state.vesselMode = item.vesselMode;
+    document.querySelectorAll('.vessel-card').forEach((c) => {
+      c.classList.toggle('active', c.getAttribute('data-vessel') === state.vesselMode);
+    });
+  }
+  if (item.potMaxMl) {
+    state.potMaxMl = Math.max(500, Number(item.potMaxMl));
+    document.getElementById('potMaxMl').value = state.potMaxMl;
+  }
+  if (item.potSplitStyle) {
+    state.potSplitStyle = item.potSplitStyle;
+    document.getElementById('potSplitStyle').value = state.potSplitStyle;
+  }
+
+  state.batchProgress = item.status === 'done' ? {} : cloneDeep(item.batchProgress || {});
 
   // Sync input mode UI
   document.querySelectorAll('#inputModeToggle .seg-btn').forEach((b) =>
@@ -907,7 +1230,14 @@ function loadQueueItemIntoCalculator(item) {
   renderRecipeSelector();
   renderCalculator();
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  showToast(`เปิดสูตร "${item.recipeName}" สำหรับชงตามคิวแล้ว`);
+
+  const doneR = Number(item.doneRounds || 0);
+  const totalR = Number(item.totalRounds || 1);
+  if (item.status === 'partial' && totalR > 1) {
+    showToast(`เปิดชงต่อ "${item.recipeName}" (เริ่มรอบที่ ${doneR + 1}/${totalR})`);
+  } else {
+    showToast(`เปิดสูตร "${item.recipeName}" สำหรับชงตามคิวแล้ว`);
+  }
 }
 
 function renderQueue() {
@@ -942,17 +1272,43 @@ function renderQueue() {
     sum200 += item.qty200 || 0;
     sum120 += item.qty120 || 0;
     sumVolMl += item.totalVolumeMl || 0;
-    grandHotWaterG += item.hotWaterG || 0;
 
-    Object.entries(item.ingredientsMap || {}).forEach(([ingName, weight]) => {
-      grandIngredients[ingName] = (grandIngredients[ingName] || 0) + weight;
-    });
+    // คำนวณยอดวัตถุดิบแบบสดจากสูตรปัจจุบัน + กรองเฉพาะรอบที่ยังเหลือ (ถ้าเลือกโหมด remaining)
+    const liveGroups = computeQueueItemBatches(item);
+    if (liveGroups && liveGroups.length > 0) {
+      liveGroups.forEach((g) => {
+        const doneForGroup =
+          item.status === 'done'
+            ? g.repeatCount
+            : Math.min(g.repeatCount, Number(item.batchProgress?.[g.id] || 0));
+        const mult =
+          state.queueTotalsFilter === 'all'
+            ? g.repeatCount
+            : Math.max(0, g.repeatCount - doneForGroup);
+        if (mult <= 0) return;
+
+        g.calc.items.forEach((it) => {
+          grandIngredients[it.name] = (grandIngredients[it.name] || 0) + it.weightG * mult;
+        });
+        grandHotWaterG += g.calc.hotWaterWeighG * mult;
+      });
+    } else {
+      // Fallback กรณีสูตรถูกลบไปแล้ว
+      if (state.queueTotalsFilter === 'all' || item.status !== 'done') {
+        grandHotWaterG += item.hotWaterG || 0;
+        Object.entries(item.ingredientsMap || {}).forEach(([ingName, weight]) => {
+          grandIngredients[ingName] = (grandIngredients[ingName] || 0) + weight;
+        });
+      }
+    }
   });
+
+  const doneOrderCount = state.queue.filter((q) => q.status === 'done').length;
 
   document.getElementById('queueBottleSummary').innerHTML = `
     <div class="q-stat-card">
-      <div class="q-stat-label">จำนวนรายการในคิว</div>
-      <div class="q-stat-val">${state.queue.length} ออเดอร์</div>
+      <div class="q-stat-label">สถานะคิวทั้งหมด</div>
+      <div class="q-stat-val">รอชง ${pendingCount} / เสร็จ ${doneOrderCount}</div>
     </div>
     <div class="q-stat-card">
       <div class="q-stat-label">รวมขวดใหญ่ 200 ml</div>
@@ -972,30 +1328,59 @@ function renderQueue() {
   const ordersList = document.getElementById('queueOrdersList');
   ordersList.innerHTML = '';
   state.queue.forEach((item) => {
+    const liveGroups = computeQueueItemBatches(item);
+    const totalR = liveGroups ? getTotalRounds(liveGroups) : Number(item.totalRounds || 1);
+    const doneR =
+      item.status === 'done'
+        ? totalR
+        : liveGroups
+        ? getDoneRounds(liveGroups, item.batchProgress)
+        : Number(item.doneRounds || 0);
+
     const isDone = item.status === 'done';
+    const isPartial = !isDone && doneR > 0 && doneR < totalR;
+
     const descParts = [];
     if (item.inputMode === 'bottles') {
       if (item.qty200 > 0) descParts.push(`200ml × ${item.qty200}`);
       if (item.qty120 > 0) descParts.push(`120ml × ${item.qty120}`);
     }
     descParts.push(`รวม ${formatInt(item.totalVolumeMl)} ml`);
+    if (totalR > 1) descParts.push(`แบ่ง ${totalR} รอบ`);
     if (item.sweetnessPct !== 100) descParts.push(`หวาน ${item.sweetnessPct}%`);
 
-    const statusBadge = isDone
-      ? `<span class="queue-status-badge done">✅ ชงเสร็จแล้ว</span>`
-      : `<span class="queue-status-badge pending">🔴 ยังไม่ได้ทำ</span>`;
+    let statusBadge = `<span class="queue-status-badge pending">🔴 ยังไม่ได้ทำ</span>`;
+    let cardClass = 'is-pending';
+    let tapHint = 'แตะที่รายการเพื่อไปหน้าคำนวณชงสูตรนี้ →';
+
+    if (isDone) {
+      statusBadge =
+        totalR > 1
+          ? `<span class="queue-status-badge done">✅ ชงเสร็จแล้ว (${totalR}/${totalR} รอบ)</span>`
+          : `<span class="queue-status-badge done">✅ ชงเสร็จแล้ว</span>`;
+      cardClass = 'is-done';
+      tapHint = 'แตะเพื่อเปิดดู/ชงซ้ำ';
+    } else if (isPartial) {
+      statusBadge = `<span class="queue-status-badge partial">🟠 ชงแล้ว ${doneR}/${totalR} รอบ</span>`;
+      cardClass = 'is-partial';
+      tapHint = `แตะเพื่อไปชงต่อรอบที่ ${doneR + 1}/${totalR} →`;
+    }
+
+    const liveRecipe = state.recipes.find((r) => r.id === item.recipeId);
+    const displayName = liveRecipe ? liveRecipe.name : item.recipeName;
+    const displayIcon = liveRecipe ? liveRecipe.icon : item.recipeIcon;
 
     const div = document.createElement('div');
-    div.className = `queue-order-item ${isDone ? 'is-done' : 'is-pending'}`;
+    div.className = `queue-order-item ${cardClass}`;
     div.innerHTML = `
       <div class="qo-main">
         <div class="qo-title">
-          ${renderDrinkIconHtml(item.recipeId, item.recipeIcon)}
-          <span>${escapeHtml(item.recipeName)}</span>
+          ${renderDrinkIconHtml(item.recipeId, displayIcon)}
+          <span>${escapeHtml(displayName)}</span>
           ${statusBadge}
         </div>
         <div class="qo-sub">${descParts.join(' • ')}</div>
-        <div class="qo-tap-hint">${isDone ? 'แตะเพื่อเปิดดู/ชงซ้ำ' : 'แตะที่รายการเพื่อไปหน้าคำนวณชงสูตรนี้ →'}</div>
+        <div class="qo-tap-hint">${tapHint}</div>
       </div>
       <div class="qo-actions">
         <button type="button" class="btn-danger-outline btn-sm" data-remove-uid="${item.uid}">ลบ</button>
@@ -1011,15 +1396,29 @@ function renderQueue() {
       state.queue = state.queue.filter((q) => q.uid !== item.uid);
       if (state.activeQueueUid === item.uid) {
         state.activeQueueUid = null;
+        state.batchProgress = {};
       }
       saveQueue();
       renderQueue();
+      renderCalculator();
     });
     ordersList.appendChild(div);
   });
 
   // Grand Totals Table
+  const totalsContainer = document.getElementById('queueIngredientsTotals');
   const sortedIngs = Object.entries(grandIngredients).sort((a, b) => b[1] - a[1]);
+
+  if (sortedIngs.length === 0 && grandHotWaterG <= 0) {
+    totalsContainer.innerHTML = `
+      <div class="empty-state" style="padding:24px 12px;">
+        <p style="font-weight:600;color:#15803d;">🎉 ชงครบทุกรายการในคิวแล้ว!</p>
+        <p class="muted-xs">สลับไปดูแท็บ "รวมทั้งหมด" เพื่อดูยอดวัตถุดิบรวมทั้งวัน</p>
+      </div>
+    `;
+    return;
+  }
+
   let rows = sortedIngs
     .map(
       ([name, w]) => `
@@ -1033,12 +1432,12 @@ function renderQueue() {
 
   rows += `
     <tr style="background:#f0f9ff;">
-      <td><strong>💧 น้ำร้อนรวมทั้งหมด</strong></td>
+      <td><strong>💧 น้ำร้อนรวม (รวมชดเชยแล้ว)</strong></td>
       <td style="text-align:right;font-weight:700;color:#0369a1;font-size:1.05rem;">${formatSmartNum(grandHotWaterG)} g</td>
     </tr>
   `;
 
-  document.getElementById('queueIngredientsTotals').innerHTML = `
+  totalsContainer.innerHTML = `
     <table class="data-table">
       <thead>
         <tr>
@@ -1057,7 +1456,8 @@ function renderRecipesManager() {
   listEl.innerHTML = '';
 
   state.recipes.forEach((recipe) => {
-    const sample = calculateSingleBatch(recipe, recipe.baseVolumeMl, 100, 0);
+    const sample = calculateSingleBatch(recipe, recipe.baseVolumeMl, 100);
+    const comp3000 = Number(recipe.waterCompPer3000Ml ?? getDefaultWaterCompForRecipe(recipe.id)) || 0;
     const ingLines = recipe.ingredients
       .map(
         (ing) => `
@@ -1071,8 +1471,8 @@ function renderRecipesManager() {
 
     const waterLabel =
       recipe.waterMode === 'manual'
-        ? `น้ำร้อน (กำหนดเอง): ${formatSmartNum(recipe.manualWaterG)} g`
-        : `น้ำร้อน (คำนวณอัตโนมัติ): ~${formatSmartNum(sample.netHotWaterMl)} g (+ ค่าเผื่อติดหม้อตอนชง)`;
+        ? `น้ำร้อนตั้งต้น ${formatSmartNum(recipe.manualWaterG)} g (+ ชดเชย ${formatInt(comp3000)} ml / 3,000 ml)`
+        : `น้ำร้อนรวมชดเชย: ~${formatSmartNum(sample.hotWaterWeighG)} g (ชดเชย +${formatInt(comp3000)} ml / 3,000 ml)`;
 
     const card = document.createElement('div');
     card.className = 'mr-card';
@@ -1101,9 +1501,11 @@ function renderRecipesManager() {
     card.querySelector('[data-edit-id]').addEventListener('click', () => openRecipeModal(recipe.id));
     card.querySelector('[data-use-id]').addEventListener('click', () => {
       state.selectedRecipeId = recipe.id;
+      onManualOrderEdited();
       switchTab('calc');
       renderRecipeSelector();
       renderCalculator();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     listEl.appendChild(card);
@@ -1152,6 +1554,7 @@ function renderYieldFactorsTable() {
           target.factor = val;
           saveFactors();
           renderCalculator();
+          renderQueue();
           renderRecipesManager();
           showToast(`อัปเดตตัวคูณ "${target.name}" เป็น ${val} ml/g แล้ว`);
         }
@@ -1174,6 +1577,7 @@ function openRecipeModal(recipeId = null) {
         baseVolumeMl: 2000,
         waterMode: 'auto',
         manualWaterG: 500,
+        waterCompPer3000Ml: 60,
         note: '',
         ingredients: [
           { name: 'น้ำตาลทราย', weightG: 150, category: 'sugar', adjustBySweetness: true },
@@ -1193,6 +1597,8 @@ function openRecipeModal(recipeId = null) {
   document.getElementById('editBaseVolume').value = recipe.baseVolumeMl || 2000;
   document.getElementById('editRecipeNote').value = recipe.note || '';
   document.getElementById('editManualWater').value = recipe.manualWaterG ?? 500;
+  document.getElementById('editWaterComp3000').value =
+    recipe.waterCompPer3000Ml ?? getDefaultWaterCompForRecipe(recipe.id);
 
   const waterRadios = document.querySelectorAll('input[name="waterMode"]');
   waterRadios.forEach((r) => {
@@ -1237,7 +1643,6 @@ function appendModalIngredientRow(ing = { name: '', weightG: 100, category: 'liq
     <button type="button" class="btn-remove-ing" title="ลบแถวนี้">✕</button>
   `;
 
-  // Auto-toggle sweetener default when changing category to sugar
   const catSelect = row.querySelector('.m-ing-cat');
   const sweetCheck = row.querySelector('.m-ing-sweet');
   catSelect.addEventListener('change', () => {
@@ -1265,6 +1670,7 @@ function readModalDraftRecipe() {
   const baseVolumeMl = Number(document.getElementById('editBaseVolume').value) || 2000;
   const waterMode = document.querySelector('input[name="waterMode"]:checked')?.value || 'auto';
   const manualWaterG = Number(document.getElementById('editManualWater').value) || 0;
+  const waterCompPer3000Ml = Math.max(0, Number(document.getElementById('editWaterComp3000').value) || 0);
 
   const ingredients = [];
   document.querySelectorAll('#modalIngredientsList .modal-ing-row').forEach((row) => {
@@ -1281,6 +1687,7 @@ function readModalDraftRecipe() {
     baseVolumeMl,
     waterMode,
     manualWaterG,
+    waterCompPer3000Ml,
     ingredients
   };
 }
@@ -1288,25 +1695,22 @@ function readModalDraftRecipe() {
 function updateModalWaterPreview() {
   const draft = readModalDraftRecipe();
   const manualRow = document.getElementById('manualWaterRow');
-  if (draft.waterMode === 'manual') {
-    manualRow.classList.remove('hidden');
-  } else {
-    manualRow.classList.add('hidden');
-  }
+  manualRow.classList.toggle('hidden', draft.waterMode !== 'manual');
 
-  const calc = calculateSingleBatch(draft, draft.baseVolumeMl, 100, 0);
+  const calcBase = calculateSingleBatch(draft, draft.baseVolumeMl, 100);
+  const calc3000 = calculateSingleBatch(draft, 3000, 100);
   const preview = document.getElementById('modalWaterPreview');
 
   if (draft.waterMode === 'auto') {
     preview.innerHTML = `
-      📊 ปริมาตรจริงของวัตถุดิบรวม = <strong>${formatSmartNum(calc.totalIngredientsRealVolMl)} ml</strong> •
-      ระบบคำนวณน้ำร้อนสุทธิให้ = <strong>${formatSmartNum(calc.netHotWaterMl)} g</strong>
-      (เมื่อบวกค่าเผื่อติดหม้อ +${state.lossPerBatchMl}g ตอนชงจริง จะชั่งน้ำร้อน = <strong>${formatSmartNum(calc.netHotWaterMl + state.lossPerBatchMl)} g</strong>)
+      📊 ต่อสูตร ${formatInt(draft.baseVolumeMl)} ml: ปริมาตรวัตถุดิบ ≈ <strong>${formatSmartNum(calcBase.totalIngredientsRealVolMl)} ml</strong> •
+      น้ำร้อนสุทธิ <strong>${formatSmartNum(calcBase.netHotWaterMl)} g</strong> + ชดเชย <strong>+${formatSmartNum(calcBase.waterCompMl)} g</strong> = <strong>${formatSmartNum(calcBase.hotWaterWeighG)} g</strong>
+      <br/>🍲 ถ้าชงหม้อ 3,000 ml: ชั่งน้ำร้อนรวม = <strong>${formatSmartNum(calc3000.hotWaterWeighG)} g</strong> (รวมชดเชย +${formatInt(draft.waterCompPer3000Ml)} g)
     `;
   } else {
     preview.innerHTML = `
-      📊 ใช้น้ำร้อนค่าคงที่ตั้งต้น = <strong>${formatSmartNum(draft.manualWaterG)} g</strong> ต่อสูตร ${formatInt(draft.baseVolumeMl)} ml
-      (ระบบยังคงบวกน้ำชดเชยให้อัตโนมัติเมื่อลูกค้าสั่งลดหวาน)
+      📊 ใช้น้ำร้อนตั้งต้น = <strong>${formatSmartNum(draft.manualWaterG)} g</strong> ต่อสูตร ${formatInt(draft.baseVolumeMl)} ml
+      + ชดเชย <strong>+${formatSmartNum(calcBase.waterCompMl)} g</strong> (รวม <strong>${formatSmartNum(calcBase.hotWaterWeighG)} g</strong>)
     `;
   }
 }
@@ -1357,7 +1761,7 @@ function bindEvents() {
       );
       document.getElementById('bottleInputArea').classList.toggle('hidden', state.inputMode !== 'bottles');
       document.getElementById('volumeInputArea').classList.toggle('hidden', state.inputMode !== 'volume');
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
@@ -1371,7 +1775,7 @@ function bindEvents() {
       const nextVal = Math.max(0, (parseInt(input.value, 10) || 0) + delta);
       input.value = nextVal;
       state[targetId] = nextVal;
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
@@ -1380,7 +1784,7 @@ function bindEvents() {
     const el = document.getElementById(id);
     el.addEventListener('input', () => {
       state[id] = Math.max(0, parseInt(el.value, 10) || 0);
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
@@ -1394,17 +1798,13 @@ function bindEvents() {
       state.qty120 = p120;
       document.getElementById('qty200').value = p200;
       document.getElementById('qty120').value = p120;
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
 
   document.getElementById('btnClearBottles').addEventListener('click', () => {
-    state.qty200 = 0;
-    state.qty120 = 0;
-    document.getElementById('qty200').value = 0;
-    document.getElementById('qty120').value = 0;
-    state.checkedKeys.clear();
+    resetCalculatorInputsToZero();
     renderCalculator();
   });
 
@@ -1412,7 +1812,7 @@ function bindEvents() {
   const directInput = document.getElementById('directVolumeMl');
   directInput.addEventListener('input', () => {
     state.directVolumeMl = Math.max(0, parseFloat(directInput.value) || 0);
-    state.checkedKeys.clear();
+    onManualOrderEdited();
     renderCalculator();
   });
 
@@ -1421,7 +1821,7 @@ function bindEvents() {
       const vol = parseInt(chip.getAttribute('data-vol'), 10);
       state.directVolumeMl = vol;
       directInput.value = vol;
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
@@ -1433,7 +1833,7 @@ function bindEvents() {
       document.querySelectorAll('#sweetnessPills .sweet-btn').forEach((b) =>
         b.classList.toggle('active', b === btn)
       );
-      state.checkedKeys.clear();
+      onManualOrderEdited();
       renderCalculator();
     });
   });
@@ -1445,52 +1845,41 @@ function bindEvents() {
       document.querySelectorAll('.vessel-card').forEach((c) =>
         c.classList.toggle('active', c === card)
       );
-      savePrefs();
+      state.batchProgress = {};
       state.checkedKeys.clear();
+      savePrefs();
       renderCalculator();
     });
   });
 
-  // Pot Max & Split Style
+  // Pot Max & Split Style (แก้ไขบั๊กพิมพ์เลขระหว่างแก้ไม่ดีดกลับ)
   const potMaxInput = document.getElementById('potMaxMl');
   potMaxInput.value = state.potMaxMl;
   potMaxInput.addEventListener('input', () => {
-    state.potMaxMl = Math.max(500, parseInt(potMaxInput.value, 10) || 5500);
+    const parsed = parseInt(potMaxInput.value, 10);
+    if (!isNaN(parsed) && parsed >= 500) {
+      state.potMaxMl = parsed;
+      state.batchProgress = {};
+      state.checkedKeys.clear();
+      savePrefs();
+      renderCalculator();
+    }
+  });
+  potMaxInput.addEventListener('blur', () => {
+    const parsed = parseInt(potMaxInput.value, 10);
+    const clamped = isNaN(parsed) || parsed < 500 ? DEFAULT_POT_MAX_ML : parsed;
+    state.potMaxMl = clamped;
+    potMaxInput.value = clamped;
     savePrefs();
     renderCalculator();
   });
 
   const potSplitSelect = document.getElementById('potSplitStyle');
+  potSplitSelect.value = state.potSplitStyle;
   potSplitSelect.addEventListener('change', () => {
     state.potSplitStyle = potSplitSelect.value;
+    state.batchProgress = {};
     state.checkedKeys.clear();
-    renderCalculator();
-  });
-
-  // Loss Buffer Controls
-  const lossInput = document.getElementById('lossPerBatchInput');
-  lossInput.value = state.lossPerBatchMl;
-
-  function syncLossPresets() {
-    document.querySelectorAll('.loss-preset').forEach((b) => {
-      b.classList.toggle('active', parseInt(b.getAttribute('data-loss'), 10) === state.lossPerBatchMl);
-    });
-  }
-  syncLossPresets();
-
-  document.querySelectorAll('.loss-preset').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.lossPerBatchMl = parseInt(btn.getAttribute('data-loss'), 10);
-      lossInput.value = state.lossPerBatchMl;
-      syncLossPresets();
-      savePrefs();
-      renderCalculator();
-    });
-  });
-
-  lossInput.addEventListener('input', () => {
-    state.lossPerBatchMl = Math.max(0, parseFloat(lossInput.value) || 0);
-    syncLossPresets();
     savePrefs();
     renderCalculator();
   });
@@ -1526,45 +1915,49 @@ function bindEvents() {
     c.classList.toggle('active', c.getAttribute('data-vessel') === state.vesselMode);
   });
 
-  // Finish Brew -> mark active (or matching pending) queue item done, clear checks, and jump to Queue tab
+  // Queue Totals Filter Toggle (เฉพาะที่เหลือต้องชง vs รวมทั้งหมด)
+  document.querySelectorAll('#queueTotalsFilter .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.queueTotalsFilter = btn.getAttribute('data-qfilter');
+      document.querySelectorAll('#queueTotalsFilter .seg-btn').forEach((b) =>
+        b.classList.toggle('active', b === btn)
+      );
+      renderQueue();
+    });
+  });
+
+  // Finish Brew Button (ชงเสร็จทีละรอบ และรีเซ็ตเป็น 0 + เด้งไปหน้าคิวเมื่อครบทุกรอบ)
   document.getElementById('btnFinishBrew').addEventListener('click', () => {
     const recipe = getSelectedRecipe();
     const totalVol = getCurrentTotalVolumeMl();
-    state.checkedKeys.clear();
 
-    let target = null;
-    if (state.activeQueueUid) {
-      target = state.queue.find((q) => q.uid === state.activeQueueUid) || null;
-    }
-    // Fallback: match an existing pending queue item with the same recipe & volume (and sweetness)
-    if (!target && recipe && totalVol > 0) {
-      target =
-        state.queue.find(
-          (q) =>
-            q.status !== 'done' &&
-            q.recipeId === recipe.id &&
-            q.totalVolumeMl === totalVol &&
-            (q.sweetnessPct ?? 100) === state.sweetnessPct
-        ) ||
-        state.queue.find(
-          (q) => q.status !== 'done' && q.recipeId === recipe.id && q.totalVolumeMl === totalVol
-        ) ||
-        null;
+    if (!recipe || totalVol <= 0) {
+      switchTab('queue');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
 
-    if (target) {
-      target.status = 'done';
-      saveQueue();
-      showToast(`บันทึก "${target.recipeName}" ชงเสร็จแล้ว!`);
-    } else if (recipe) {
-      showToast(`ชง "${recipe.name}" เสร็จแล้ว! กำลังไปหน้าคิวชงน้ำ`);
-    }
+    const groups = buildVesselBatches(recipe, totalVol, state.sweetnessPct);
+    const totalRoundsAll = getTotalRounds(groups);
+    const doneRoundsAll = getDoneRounds(groups, state.batchProgress);
 
-    state.activeQueueUid = null;
-    renderQueue();
-    renderCalculator();
-    switchTab('queue');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // หารอบถัดไปที่ยังไม่เสร็จ
+    const nextGroup = groups.find(
+      (g) => Number(state.batchProgress[g.id] || 0) < g.repeatCount
+    );
+
+    if (nextGroup && doneRoundsAll < totalRoundsAll) {
+      completeRoundForGroup(nextGroup.id, groups);
+    } else {
+      // ครบทุกรอบอยู่แล้ว -> บันทึกจบและรีเซ็ตกลับไปหน้าคิว
+      syncBatchProgressToQueue(groups);
+      resetCalculatorInputsToZero();
+      renderQueue();
+      renderCalculator();
+      switchTab('queue');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(`ชง "${recipe.name}" เสร็จเรียบร้อยแล้ว! 🎉`);
+    }
   });
 
   document.getElementById('btnAddToQueue').addEventListener('click', addCurrentToQueue);
@@ -1574,16 +1967,28 @@ function bindEvents() {
     if (confirm('ต้องการล้างรายการในคิวชงน้ำทั้งหมดใช่หรือไม่?')) {
       state.queue = [];
       state.activeQueueUid = null;
+      state.batchProgress = {};
       saveQueue();
       renderQueue();
+      renderCalculator();
       showToast('ล้างคิวชงน้ำเรียบร้อยแล้ว');
     }
   });
 
-  // Recipe Modal Events
+  // Recipe Modal Events (รวมคลิกพื้นหลัง & กดปุ่ม Esc เพื่อปิด)
+  const modalBackdrop = document.getElementById('recipeModal');
   document.getElementById('btnNewRecipe').addEventListener('click', () => openRecipeModal(null));
   document.getElementById('btnCloseModal').addEventListener('click', closeRecipeModal);
   document.getElementById('btnCancelModal').addEventListener('click', closeRecipeModal);
+  modalBackdrop.addEventListener('click', (e) => {
+    if (e.target === modalBackdrop) closeRecipeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modalBackdrop.classList.contains('hidden')) {
+      closeRecipeModal();
+    }
+  });
+
   document.getElementById('btnAddIngredientRow').addEventListener('click', () => {
     appendModalIngredientRow();
     updateModalWaterPreview();
@@ -1594,6 +1999,7 @@ function bindEvents() {
   });
   document.getElementById('editBaseVolume').addEventListener('input', updateModalWaterPreview);
   document.getElementById('editManualWater').addEventListener('input', updateModalWaterPreview);
+  document.getElementById('editWaterComp3000').addEventListener('input', updateModalWaterPreview);
 
   document.getElementById('recipeForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1617,6 +2023,7 @@ function bindEvents() {
       baseVolumeMl: draft.baseVolumeMl,
       waterMode: draft.waterMode,
       manualWaterG: draft.manualWaterG,
+      waterCompPer3000Ml: draft.waterCompPer3000Ml,
       note,
       ingredients: draft.ingredients
     };
@@ -1633,6 +2040,7 @@ function bindEvents() {
     closeRecipeModal();
     renderRecipeSelector();
     renderCalculator();
+    renderQueue();
     renderRecipesManager();
     showToast(`บันทึกสูตร "${name}" เรียบร้อยแล้ว`);
   });
@@ -1650,6 +2058,7 @@ function bindEvents() {
       closeRecipeModal();
       renderRecipeSelector();
       renderCalculator();
+      renderQueue();
       renderRecipesManager();
       showToast(`ลบเมนู "${target.name}" แล้ว`);
     }
@@ -1661,6 +2070,7 @@ function bindEvents() {
       state.factors = cloneDeep(DEFAULT_YIELD_FACTORS);
       saveFactors();
       renderCalculator();
+      renderQueue();
       renderRecipesManager();
       showToast('คืนค่าตัวคูณมาตรฐานเรียบร้อยแล้ว');
     }
@@ -1670,11 +2080,15 @@ function bindEvents() {
     if (confirm('รีเซ็ตสูตรทั้งหมดกลับเป็น 7 สูตรตั้งต้นใช่หรือไม่? (เมนูที่เพิ่มเองจะถูกลบ)')) {
       state.recipes = cloneDeep(DEFAULT_RECIPES);
       state.factors = cloneDeep(DEFAULT_YIELD_FACTORS);
+      state.potMaxMl = DEFAULT_POT_MAX_ML;
       state.selectedRecipeId = state.recipes[0].id;
+      document.getElementById('potMaxMl').value = DEFAULT_POT_MAX_ML;
       saveRecipes();
       saveFactors();
+      savePrefs();
       renderRecipeSelector();
       renderCalculator();
+      renderQueue();
       renderRecipesManager();
       showToast('รีเซ็ตกลับเป็น 7 สูตรตั้งต้นเรียบร้อยแล้ว');
     }
@@ -1705,7 +2119,11 @@ function bindEvents() {
         if (!Array.isArray(parsed.recipes) || parsed.recipes.length === 0) {
           throw new Error('Invalid format');
         }
-        state.recipes = parsed.recipes;
+        state.recipes = parsed.recipes.map((r) => ({
+          ...r,
+          waterCompPer3000Ml:
+            r.waterCompPer3000Ml ?? getDefaultWaterCompForRecipe(r.id)
+        }));
         if (Array.isArray(parsed.factors)) {
           state.factors = parsed.factors;
           saveFactors();
@@ -1714,6 +2132,7 @@ function bindEvents() {
         saveRecipes();
         renderRecipeSelector();
         renderCalculator();
+        renderQueue();
         renderRecipesManager();
         showToast('นำเข้าข้อมูลสูตรสำเร็จ!');
       } catch (err) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bottle-brew-calc-v3';
+const CACHE_NAME = 'bottle-brew-calc-v4';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -50,7 +50,7 @@ self.addEventListener('fetch', (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => cached || new Response('', { status: 503, statusText: 'Offline' }));
       })
     );
     return;
@@ -66,7 +66,7 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() =>
-        caches.match(req).then((cached) => cached || caches.match('./index.html'))
+        caches.match(req).then((cached) => cached || caches.match('./index.html') || new Response('Offline', { status: 503 }))
       )
   );
 });
