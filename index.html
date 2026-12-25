@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e293b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="สูตรชงขวด" />
+  <title>คำนวณสูตรเครื่องดื่มบรรจุขวด | Bottle Brew Calc</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <img src="icon-192.png" alt="สูตรชงขวด" class="brand-icon-img" />
+          <div>
+            <h1>ระบบคำนวณสูตรเครื่องดื่มใส่ขวด</h1>
+            <p class="subtitle">ชั่งตวงแม่นยำ • ใช้แบบออฟไลน์ได้ <span id="offlineStatusPill" class="offline-pill hidden">ออฟไลน์</span></p>
+          </div>
+        </div>
+        <button type="button" id="btnWakeLock" class="wake-lock-btn" aria-pressed="false" title="เปิดหน้าจอค้างไว้ตลอดขณะชงตวง">
+          ☀️ เปิดจอค้าง
+        </button>
+      </div>
+      <nav class="main-tabs" role="tablist" aria-label="เมนูหลัก">
+        <button class="tab-btn active" data-tab="calc" role="tab" aria-selected="true">
+          ⚖️ คำนวณชงน้ำ
+        </button>
+        <button class="tab-btn" data-tab="queue" role="tab" aria-selected="false">
+          📋 คิวชงน้ำ <span id="queueBadge" class="badge hidden">0</span>
+        </button>
+        <button class="tab-btn" data-tab="recipes" role="tab" aria-selected="false">
+          ⚙️ สูตรหลัก &amp; ตั้งค่า
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: CALCULATOR ==================== -->
+    <section id="tab-calc" class="tab-panel active">
+      <!-- Step 1: Select Recipe -->
+      <div class="card">
+        <div class="card-header">
+          <h2>1. เลือกเมนูเครื่องดื่ม</h2>
+          <button id="btnQuickEditRecipe" class="btn-ghost btn-sm" type="button">
+            ✏️ แก้ไขสูตรนี้
+          </button>
+        </div>
+        <div id="recipeGrid" class="recipe-grid"></div>
+      </div>
+
+      <div class="calc-two-col">
+        <!-- Left Column: Order Input & Options -->
+        <div class="calc-inputs-col">
+          <!-- Step 2: Bottle Quantities / Target Volume -->
+          <div class="card">
+            <div class="card-header">
+              <h2>2. ระบุจำนวนออเดอร์</h2>
+              <div class="segmented-sm" id="inputModeToggle">
+                <button type="button" class="seg-btn active" data-mode="bottles">นับตามขวด</button>
+                <button type="button" class="seg-btn" data-mode="volume">ระบุ ml / ลิตร</button>
+              </div>
+            </div>
+
+            <!-- Bottle Mode -->
+            <div id="bottleInputArea">
+              <div class="bottle-row">
+                <div class="bottle-info">
+                  <span class="bottle-tag size-200">ขวดใหญ่ 200 ml</span>
+                  <span class="bottle-sub" id="sub200Text">= 0 ml</span>
+                </div>
+                <div class="stepper-group">
+                  <button type="button" class="step-btn" data-target="qty200" data-delta="-5">-5</button>
+                  <button type="button" class="step-btn" data-target="qty200" data-delta="-1">-1</button>
+                  <input type="number" id="qty200" min="0" step="1" value="0" inputmode="numeric" aria-label="จำนวนขวด 200 ml" />
+                  <button type="button" class="step-btn plus" data-target="qty200" data-delta="1">+1</button>
+                  <button type="button" class="step-btn plus" data-target="qty200" data-delta="5">+5</button>
+                </div>
+              </div>
+
+              <div class="bottle-row">
+                <div class="bottle-info">
+                  <span class="bottle-tag size-120">ขวดเล็ก 120 ml</span>
+                  <span class="bottle-sub" id="sub120Text">= 0 ml</span>
+                </div>
+                <div class="stepper-group">
+                  <button type="button" class="step-btn" data-target="qty120" data-delta="-5">-5</button>
+                  <button type="button" class="step-btn" data-target="qty120" data-delta="-1">-1</button>
+                  <input type="number" id="qty120" min="0" step="1" value="0" inputmode="numeric" aria-label="จำนวนขวด 120 ml" />
+                  <button type="button" class="step-btn plus" data-target="qty120" data-delta="1">+1</button>
+                  <button type="button" class="step-btn plus" data-target="qty120" data-delta="5">+5</button>
+                </div>
+              </div>
+
+              <div class="quick-bottle-bar">
+                <span class="quick-label">ปุ่มลัด:</span>
+                <button type="button" class="chip-btn" data-preset-200="10" data-preset-120="0">200ml × 10 (2 ลิตร)</button>
+                <button type="button" class="chip-btn" data-preset-200="15" data-preset-120="0">200ml × 15</button>
+                <button type="button" class="chip-btn" data-preset-200="0" data-preset-120="15">120ml × 15</button>
+                <button type="button" class="chip-btn" data-preset-200="0" data-preset-120="20">120ml × 20</button>
+                <button type="button" class="chip-btn danger-chip" id="btnClearBottles">ล้างเป็น 0</button>
+              </div>
+            </div>
+
+            <!-- Direct Volume Mode -->
+            <div id="volumeInputArea" class="hidden">
+              <label class="field-label" for="directVolumeMl">ปริมาตรน้ำรวมที่ต้องการชง (ml)</label>
+              <div class="direct-vol-row">
+                <input type="number" id="directVolumeMl" min="0" step="100" value="0" inputmode="numeric" />
+                <span class="unit-pill">ml</span>
+              </div>
+              <div class="quick-bottle-bar">
+                <span class="quick-label">ขนาดยอดฮิต:</span>
+                <button type="button" class="chip-btn" data-vol="1000">1 ลิตร</button>
+                <button type="button" class="chip-btn" data-vol="2000">2 ลิตร (1 สูตร)</button>
+                <button type="button" class="chip-btn" data-vol="3000">3 ลิตร</button>
+                <button type="button" class="chip-btn" data-vol="4000">4 ลิตร</button>
+                <button type="button" class="chip-btn" data-vol="5000">5 ลิตร (หม้อใหญ่)</button>
+              </div>
+            </div>
+
+            <div class="total-volume-banner" id="totalVolumeBanner">
+              <div>
+                <span class="tv-label">ปริมาตรสุทธิที่ต้องชง</span>
+                <div class="tv-Sub" id="totalVolumeBottleHint">ขวด 200ml × 10 ใบ</div>
+              </div>
+              <div class="tv-value">
+                <span id="totalVolumeNumber">2,000</span> <small>ml</small>
+                <div class="tv-liters" id="totalVolumeLiters">(2.00 ลิตร • 1.00 เท่าของสูตรหลัก)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3: Sweetness & Vessel Settings -->
+          <div class="card">
+            <h2>3. ความหวาน &amp; ภาชนะที่ใช้ชง</h2>
+
+            <!-- Sweetness -->
+            <div class="setting-block">
+              <div class="setting-label-row">
+                <label>ระดับความหวาน <small>(ลดเฉพาะน้ำตาลทราย + ชดเชยน้ำอัตโนมัติ)</small></label>
+              </div>
+              <div class="sweetness-pills" id="sweetnessPills">
+                <button type="button" class="sweet-btn active" data-sweet="100">100% ปกติ</button>
+                <button type="button" class="sweet-btn" data-sweet="75">75%</button>
+                <button type="button" class="sweet-btn" data-sweet="50">50% หวานน้อย</button>
+                <button type="button" class="sweet-btn" data-sweet="25">25%</button>
+                <button type="button" class="sweet-btn" data-sweet="0">0% ไม่ใส่น้ำตาล</button>
+                <button type="button" class="sweet-btn" data-sweet="125">125% หวานเพิ่ม</button>
+              </div>
+              <div id="sweetnessNote" class="info-callout hidden"></div>
+            </div>
+
+            <!-- Vessel Mode -->
+            <div class="setting-block">
+              <label class="block-title">เลือกภาชนะชงหน้างาน</label>
+              <div class="vessel-cards">
+                <button type="button" class="vessel-card active" data-vessel="pot">
+                  <div class="vc-title">🍲 ชงรวมใส่หม้อใหญ่</div>
+                  <div class="vc-desc">ชั่งวัตถุดิบและน้ำร้อนรวดเดียว (เช่น หม้อ 6 ลิตร) รวดเร็วที่สุด</div>
+                </button>
+                <button type="button" class="vessel-card" data-vessel="pitcher">
+                  <div class="vc-title">🫗 แบ่งชงเหยือกตวง 2,000 ml</div>
+                  <div class="vc-desc">แยกเป็นรอบเหยือกเต็ม 2,000 ml + รอบเศษ พร้อมบอกขีดระดับน้ำ</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible Advanced Settings (Pot Size & Loss Buffer) -->
+            <details id="advancedSettingsDetails" class="advanced-settings-details">
+              <summary class="advanced-summary">
+                <span>⚙️ ตั้งค่าหม้อ &amp; ค่าเผื่อน้ำ</span>
+                <span id="advancedSummaryText" class="advanced-summary-val">หม้อ 5,500 ml • เผื่อ 0 ml</span>
+              </summary>
+              <div class="advanced-body">
+                <!-- Pot Sub-options -->
+                <div id="potOptionsBar" class="sub-options-bar">
+                  <div class="inline-field">
+                    <label for="potMaxMl">ความจุใช้งานสูงสุดต่อหม้อ:</label>
+                    <div class="mini-input-wrap">
+                      <input type="number" id="potMaxMl" value="5500" min="1000" step="500" inputmode="numeric" />
+                      <span>ml</span>
+                    </div>
+                  </div>
+                  <div id="potSplitModeWrap" class="inline-field hidden">
+                    <label for="potSplitStyle">วิธีแบ่งหม้อ:</label>
+                    <select id="potSplitStyle">
+                      <option value="equal">หารเท่ากันทุกหม้อ (ชั่งเหมือนกันทุกรอบ)</option>
+                      <option value="full_remainder">หม้อเต็มก่อน + หม้อเศษ</option>
+                      <option value="single">ไม่แบ่ง (รวมก้อนเดียว)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Evaporation / Pot Loss Buffer -->
+                <div class="setting-block compact-block">
+                  <div class="loss-row">
+                    <div>
+                      <label for="lossPerBatchInput" class="block-title">ค่าเผื่อน้ำระเหย/ติดหม้อ (ต่อรอบชง)</label>
+                      <p class="muted-xs">ค่าเริ่มต้น 0 ml (กดบวกเพิ่มได้ถ้าต้องการชดเชยน้ำติดหม้อ)</p>
+                    </div>
+                    <div class="loss-controls">
+                      <button type="button" class="chip-btn loss-preset active" data-loss="0">0</button>
+                      <button type="button" class="chip-btn loss-preset" data-loss="10">+10</button>
+                      <button type="button" class="chip-btn loss-preset" data-loss="15">+15</button>
+                      <input type="number" id="lossPerBatchInput" value="0" min="0" max="200" step="1" inputmode="numeric" aria-label="ค่าเผื่อระเหย ml" />
+                      <span class="muted-xs">g/ml</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- Right Column: Weighing Results / Checklist -->
+        <div class="calc-results-col">
+          <div class="card result-card" id="resultCard">
+            <div class="result-top-bar">
+              <div>
+                <div class="result-menu-pill" id="resultMenuTitle">☕ กาแฟ</div>
+                <p class="result-sub" id="resultSubtitle">สูตรชั่งบนตาชั่งดิจิทัล (1 g บนตาชั่ง = 1 ml โหมดน้ำ)</p>
+              </div>
+              <div class="result-controls-stack">
+                <div class="weigh-mode-bar" id="weighModeBar" title="เลือกรูปแบบการชั่งบนตาชั่ง">
+                  <button type="button" class="weigh-btn active" data-weigh="separate">⚖️ ชั่งแยก (Tare)</button>
+                  <button type="button" class="weigh-btn" data-weigh="cumulative">📈 ชั่งสะสมต่อเนื่อง</button>
+                </div>
+                <div class="rounding-bar" title="รูปแบบการปัดเศษน้ำหนัก">
+                  <button type="button" class="round-btn active" data-round="smart">ปัดอ่านง่าย</button>
+                  <button type="button" class="round-btn" data-round="dec1">ละเอียด 0.1g</button>
+                  <button type="button" class="round-btn" data-round="int">จำนวนเต็ม 1g</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Batch Container Render Area -->
+            <div id="batchesOutputArea"></div>
+
+            <!-- Action Buttons -->
+            <div class="result-actions">
+              <button type="button" id="btnFinishBrew" class="btn-success">
+                ✅ ชงเสร็จแล้ว (ไปดูคิวชงน้ำ)
+              </button>
+              <button type="button" id="btnAddToQueue" class="btn-primary">
+                ➕ เพิ่มเข้าคิวชงน้ำวันนี้
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: ORDER QUEUE ==================== -->
+    <section id="tab-queue" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>📋 คิวชงน้ำ &amp; สรุปวัตถุดิบที่ต้องเตรียม</h2>
+            <p class="muted-sm">กดเพิ่มหลายเมนูจากหน้าคำนวณ เพื่อดูยอดรวมขวดเปล่าและวัตถุดิบทั้งหมดที่ต้องใช้ในรอบวันนี้</p>
+          </div>
+          <button type="button" id="btnClearQueue" class="btn-danger-outline btn-sm">🗑️ ล้างคิวทั้งหมด</button>
+        </div>
+
+        <div id="queueEmptyState" class="empty-state">
+          <div class="empty-icon">🧾</div>
+          <p>ยังไม่มีรายการในคิวผลิต</p>
+          <p class="muted-sm">คำนวณออเดอร์ในแท็บ <strong>"⚖️ คำนวณชงน้ำ"</strong> แล้วกดปุ่ม <strong>"➕ เพิ่มเข้าคิวชงน้ำวันนี้"</strong></p>
+        </div>
+
+        <div id="queueContent" class="hidden">
+          <div class="queue-summary-grid" id="queueBottleSummary"></div>
+
+          <div class="queue-two-col">
+            <div>
+              <h3 class="section-subtitle">รายการออเดอร์ที่ต้องชง</h3>
+              <div id="queueOrdersList" class="queue-orders-list"></div>
+            </div>
+            <div>
+              <h3 class="section-subtitle">รวมวัตถุดิบที่ต้องเบิกใช้ทั้งหมด</h3>
+              <div id="queueIngredientsTotals" class="totals-table-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: RECIPES & DENSITY SETTINGS ==================== -->
+    <section id="tab-recipes" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>⚙️ จัดการสูตรหลัก (Master Recipes)</h2>
+            <p class="muted-sm">แก้ไขสูตรเดิม เพิ่มเมนูใหม่ หรือเปลี่ยนน้ำร้อนจากคำนวณอัตโนมัติเป็นค่าที่วัดจริงได้ตลอดเวลา</p>
+          </div>
+          <div class="header-btn-group">
+            <button type="button" id="btnNewRecipe" class="btn-primary btn-sm">➕ เพิ่มสูตรเมนูใหม่</button>
+          </div>
+        </div>
+
+        <div id="masterRecipesList" class="master-recipes-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>🧪 ตารางค่าสัมประสิทธิ์แปลงน้ำหนักชั่ง (g) เป็นปริมาตรจริง (ml)</h2>
+            <p class="muted-sm">ใช้คำนวณปริมาตรจริงเมื่อชั่งวัตถุดิบบนตาชั่งดิจิทัล เพื่อหาค่าน้ำร้อนและน้ำชดเชยความหวานอย่างแม่นยำ</p>
+          </div>
+          <button type="button" id="btnResetFactors" class="btn-ghost btn-sm">คืนค่าตัวคูณมาตรฐาน</button>
+        </div>
+        <div id="yieldFactorsTableWrap" class="table-responsive"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>💾 สำรองข้อมูล &amp; คืนค่าเริ่มต้น</h2>
+            <p class="muted-sm">ข้อมูลสูตรจะถูกบันทึกไว้ในเบราว์เซอร์ของเครื่องนี้อัตโนมัติ สามารถส่งออกไฟล์เก็บสำรองหรือย้ายเครื่องได้</p>
+          </div>
+        </div>
+        <div class="backup-actions">
+          <button type="button" id="btnExportJson" class="btn-secondary">⬇️ ดาวน์โหลดไฟล์สำรองสูตร (.json)</button>
+          <label class="btn-secondary file-upload-btn">
+            ⬆️ นำเข้าไฟล์สูตร (.json)
+            <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+          </label>
+          <button type="button" id="btnResetAllDefaults" class="btn-danger-outline">⚠️ รีเซ็ตกลับเป็น 7 สูตรตั้งต้น</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: ADD / EDIT RECIPE ==================== -->
+  <div id="recipeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="modalTitle">แก้ไขสูตรหลัก</h2>
+        <button type="button" id="btnCloseModal" class="icon-close" aria-label="ปิด">✕</button>
+      </div>
+      <form id="recipeForm" class="modal-body">
+        <input type="hidden" id="editRecipeId" />
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="editRecipeName">ชื่อเมนู *</label>
+            <input type="text" id="editRecipeName" required placeholder="เช่น ชาไต้หวัน" />
+          </div>
+          <div class="form-group">
+            <label for="editRecipeIcon">ไอคอน &amp; สีป้ายเมนู</label>
+            <div class="icon-color-row">
+              <input type="text" id="editRecipeIcon" maxlength="4" value="🧋" class="icon-input" />
+              <input type="color" id="editRecipeColor" value="#d97706" class="color-input" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="editBaseVolume">ปริมาตรรวมของสูตรหลัก (ml) *</label>
+            <input type="number" id="editBaseVolume" required min="100" step="50" value="2000" />
+          </div>
+        </div>
+
+        <div class="ingredients-editor-header">
+          <h3>วัตถุดิบในสูตร (น้ำหนักที่ชั่งบนตาชั่งดิจิทัล = กรัม)</h3>
+          <button type="button" id="btnAddIngredientRow" class="btn-secondary btn-sm">➕ เพิ่มวัตถุดิบ</button>
+        </div>
+        <p class="muted-xs mb-2">
+          หมายเหตุ: ติ๊กช่อง <strong>"ลดตาม % หวาน"</strong> เฉพาะวัตถุดิบที่ต้องการลดเมื่อลูกค้าสั่งหวานน้อย (ค่ามาตรฐานติ๊กเฉพาะ <strong>น้ำตาลทราย</strong> เท่านั้น)
+        </p>
+
+        <div id="modalIngredientsList" class="modal-ing-list"></div>
+
+        <!-- Hot Water Configuration in Modal -->
+        <div class="water-config-box">
+          <div class="water-config-header">
+            <label class="radio-label">
+              <input type="radio" name="waterMode" value="auto" checked />
+              <span><strong>คำนวณน้ำร้อนอัตโนมัติ (แนะนำ)</strong> — หักลบปริมาตรจริงของวัตถุดิบออกจากปริมาตรสูตร</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="waterMode" value="manual" />
+              <span><strong>กำหนดค่าน้ำร้อนเอง (g)</strong> — กรณีชั่งวัดค่าน้ำร้อนจริงได้ตัวเลขแน่นอนแล้ว</span>
+            </label>
+          </div>
+          <div id="manualWaterRow" class="manual-water-row hidden">
+            <label for="editManualWater">น้ำหนักน้ำร้อนตั้งต้นสำหรับสูตรนี้ (g / ml บนตาชั่ง):</label>
+            <input type="number" id="editManualWater" min="0" step="1" value="500" />
+          </div>
+          <div id="modalWaterPreview" class="water-preview-banner"></div>
+        </div>
+
+        <div class="form-group mt-3">
+          <label for="editRecipeNote">โน้ตวิธีชง / ข้อควรระวัง (ถ้ามี)</label>
+          <input type="text" id="editRecipeNote" placeholder="เช่น ละลายผงโกโก้ในน้ำร้อนจัดก่อนเติมนม" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btnDeleteRecipe" class="btn-danger-outline mr-auto hidden">🗑️ ลบเมนูนี้</button>
+          <button type="button" id="btnCancelModal" class="btn-secondary">ยกเลิก</button>
+          <button type="submit" class="btn-primary">💾 บันทึกสูตร</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
