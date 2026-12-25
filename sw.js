@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bottle-brew-calc-v4';
+const CACHE_NAME = 'bottle-brew-calc-v5';
 const APP_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=4',
+  './app.js?v=4',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -31,7 +31,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first for same-origin app files, falling back to cache when offline
+// Network-first (bypassing stale HTTP cache) for same-origin app files, falling back to cache when offline
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -57,7 +57,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
